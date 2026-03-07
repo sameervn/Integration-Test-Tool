@@ -18,9 +18,6 @@ import {
   Plus,
   Minus,
   Equal,
-  FileCode2,
-  Moon,
-  Sun,
 } from "lucide-react";
 import {
   type FormatType,
@@ -32,33 +29,21 @@ import {
   type DiffResult,
 } from "@/lib/diff-utils";
 
-function useTheme() {
-  const [dark, setDark] = useState(() => {
-    const stored = localStorage.getItem("theme");
-    if (stored === "dark") return true;
-    if (stored === "light") return false;
-    return window.matchMedia("(prefers-color-scheme: dark)").matches;
-  });
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
-    localStorage.setItem("theme", dark ? "dark" : "light");
-  }, [dark]);
-
-  const toggle = useCallback(() => {
-    setDark((prev) => !prev);
-  }, []);
-
-  return { dark, toggle };
-}
-
 export default function ComparePage() {
   const [leftPayload, setLeftPayload] = useState("");
   const [rightPayload, setRightPayload] = useState("");
   const [format, setFormat] = useState<FormatType>("json");
   const [showDiff, setShowDiff] = useState(false);
   const { toast } = useToast();
-  const { dark, toggle: toggleTheme } = useTheme();
+
+  useEffect(() => {
+    const left = sessionStorage.getItem("compare-left");
+    const right = sessionStorage.getItem("compare-right");
+    const fmt = sessionStorage.getItem("compare-format");
+    if (left) { setLeftPayload(left); sessionStorage.removeItem("compare-left"); }
+    if (right) { setRightPayload(right); sessionStorage.removeItem("compare-right"); }
+    if (fmt) { setFormat(fmt as FormatType); sessionStorage.removeItem("compare-format"); }
+  }, []);
 
   const leftValidation = useMemo(() => validatePayload(leftPayload, format), [leftPayload, format]);
   const rightValidation = useMemo(() => validatePayload(rightPayload, format), [rightPayload, format]);
@@ -157,74 +142,56 @@ export default function ComparePage() {
     toast({ title: "Formatted", description: "Both payloads beautified." });
   }, [leftPayload, rightPayload, format, toast]);
 
-  const formatLabels: Record<FormatType, string> = {
-    json: "JSON",
-    xml: "XML",
-    yaml: "YAML",
-    text: "Plain Text",
-  };
-
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col">
-      <header className="border-b px-4 py-3 flex items-center justify-between gap-4 flex-wrap bg-background sticky top-0 z-50">
-        <div className="flex items-center gap-3">
-          <FileCode2 className="w-6 h-6 text-primary" />
-          <h1 className="text-lg font-semibold tracking-tight" data-testid="text-app-title">Payload Compare</h1>
-        </div>
+    <div className="flex-1 flex flex-col min-h-0">
+      <div className="border-b px-4 py-2 flex items-center justify-end gap-2 flex-wrap bg-muted/20">
+        <Select value={format} onValueChange={(v: FormatType) => setFormat(v)}>
+          <SelectTrigger className="w-[140px]" data-testid="select-format">
+            <SelectValue placeholder="Format" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="json" data-testid="option-json">JSON</SelectItem>
+            <SelectItem value="xml" data-testid="option-xml">XML</SelectItem>
+            <SelectItem value="yaml" data-testid="option-yaml">YAML</SelectItem>
+            <SelectItem value="text" data-testid="option-text">Plain Text</SelectItem>
+          </SelectContent>
+        </Select>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <Select value={format} onValueChange={(v: FormatType) => setFormat(v)}>
-            <SelectTrigger className="w-[140px]" data-testid="select-format">
-              <SelectValue placeholder="Format" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="json" data-testid="option-json">JSON</SelectItem>
-              <SelectItem value="xml" data-testid="option-xml">XML</SelectItem>
-              <SelectItem value="yaml" data-testid="option-yaml">YAML</SelectItem>
-              <SelectItem value="text" data-testid="option-text">Plain Text</SelectItem>
-            </SelectContent>
-          </Select>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="secondary" size="sm" onClick={handleFormatBoth} data-testid="button-format-both">
+              <Wand2 className="w-4 h-4 mr-1.5" />
+              Beautify
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Format both payloads</TooltipContent>
+        </Tooltip>
 
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="secondary" size="sm" onClick={handleFormatBoth} data-testid="button-format-both">
-                <Wand2 className="w-4 h-4 mr-1.5" />
-                Beautify
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Format both payloads</TooltipContent>
-          </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="secondary" size="sm" onClick={handleSwap} data-testid="button-swap">
+              <ArrowLeftRight className="w-4 h-4 mr-1.5" />
+              Swap
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Swap left and right</TooltipContent>
+        </Tooltip>
 
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="secondary" size="sm" onClick={handleSwap} data-testid="button-swap">
-                <ArrowLeftRight className="w-4 h-4 mr-1.5" />
-                Swap
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Swap left and right</TooltipContent>
-          </Tooltip>
+        <Button onClick={handleCompare} size="sm" data-testid="button-compare">
+          <FileSearch className="w-4 h-4 mr-1.5" />
+          Compare
+        </Button>
 
-          <Button onClick={handleCompare} size="sm" data-testid="button-compare">
-            <FileSearch className="w-4 h-4 mr-1.5" />
-            Compare
-          </Button>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="secondary" size="sm" onClick={() => handleClear("both")} data-testid="button-clear-all">
-                <Trash2 className="w-4 h-4 mr-1.5" />
-                Clear
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Clear both payloads</TooltipContent>
-          </Tooltip>
-
-          <Button size="icon" variant="ghost" onClick={toggleTheme} data-testid="button-theme-toggle">
-            {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </Button>
-        </div>
-      </header>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="secondary" size="sm" onClick={() => handleClear("both")} data-testid="button-clear-all">
+              <Trash2 className="w-4 h-4 mr-1.5" />
+              Clear
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Clear both payloads</TooltipContent>
+        </Tooltip>
+      </div>
 
       {showDiff && diffResult && (
         <div className="px-4 py-2 border-b bg-muted/30 flex items-center gap-4 flex-wrap">
