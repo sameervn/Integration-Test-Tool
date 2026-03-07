@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useEffect } from "react";
+import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -9,6 +9,7 @@ import {
   Trash2,
   Copy,
   ClipboardPaste,
+  Upload,
   Wand2,
   Minimize2,
   FileSearch,
@@ -119,6 +120,27 @@ export default function ComparePage() {
     } catch {
       toast({ title: "Paste failed", description: "Unable to read clipboard.", variant: "destructive" });
     }
+  }, [toast]);
+
+  const handleUpload = useCallback((side: "left" | "right", file: File) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const text = e.target?.result as string;
+      if (side === "left") setLeftPayload(text);
+      else setRightPayload(text);
+
+      const detected = detectFormat(text);
+      if (detected !== "text") {
+        setFormat(detected);
+        toast({ title: "File loaded", description: `${file.name} loaded. Format set to ${detected.toUpperCase()}.` });
+      } else {
+        toast({ title: "File loaded", description: `${file.name} loaded successfully.` });
+      }
+    };
+    reader.onerror = () => {
+      toast({ title: "Upload failed", description: "Unable to read the file.", variant: "destructive" });
+    };
+    reader.readAsText(file);
   }, [toast]);
 
   const handleCompare = useCallback(() => {
@@ -241,6 +263,7 @@ export default function ComparePage() {
           onMinify={() => handleMinify("left")}
           onCopy={() => handleCopy(leftPayload)}
           onPaste={() => handlePaste("left")}
+          onUpload={(file) => handleUpload("left", file)}
           onClear={() => handleClear("left")}
           side="left"
         />
@@ -265,6 +288,7 @@ export default function ComparePage() {
           onMinify={() => handleMinify("right")}
           onCopy={() => handleCopy(rightPayload)}
           onPaste={() => handlePaste("right")}
+          onUpload={(file) => handleUpload("right", file)}
           onClear={() => handleClear("right")}
           side="right"
         />
@@ -285,6 +309,7 @@ interface PayloadPanelProps {
   onMinify: () => void;
   onCopy: () => void;
   onPaste: () => void;
+  onUpload: (file: File) => void;
   onClear: () => void;
   side: "left" | "right";
 }
@@ -301,14 +326,55 @@ function PayloadPanel({
   onMinify,
   onCopy,
   onPaste,
+  onUpload,
   onClear,
   side,
 }: PayloadPanelProps) {
   const lineCount = value ? value.split("\n").length : 0;
   const charCount = value.length;
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      onUpload(file);
+      e.target.value = "";
+    }
+  }, [onUpload]);
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+  }, []);
+
+  const handleDragLeave = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  }, []);
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      onUpload(file);
+    }
+  }, [onUpload]);
 
   return (
     <div className="flex-1 flex flex-col min-h-0 border-b lg:border-b-0 lg:border-r last:border-r-0 last:border-b-0">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".json,.xml,.yaml,.yml,.txt,.csv,.log,.env,.toml,.ini,.cfg,.conf,.properties,.md,.html,.htm,.css,.js,.ts,.jsx,.tsx,.py,.rb,.go,.java,.c,.cpp,.h,.hpp,.rs,.php,.sql,.sh,.bat,.ps1"
+        className="hidden"
+        onChange={handleFileChange}
+        data-testid={`input-file-${side}`}
+      />
       <div className="px-3 py-2 border-b bg-muted/20 flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium" data-testid={`text-label-${side}`}>{label}</span>
@@ -334,6 +400,14 @@ function PayloadPanel({
           <span className="text-xs text-muted-foreground mr-2" data-testid={`text-stats-${side}`}>
             {lineCount} lines, {charCount} chars
           </span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button size="icon" variant="ghost" onClick={() => fileInputRef.current?.click()} data-testid={`button-upload-${side}`}>
+                <Upload className="w-3.5 h-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Upload file</TooltipContent>
+          </Tooltip>
           <Tooltip>
             <TooltipTrigger asChild>
               <Button size="icon" variant="ghost" onClick={onPaste} data-testid={`button-paste-${side}`}>
@@ -377,7 +451,20 @@ function PayloadPanel({
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 relative">
+      <div
+        className="flex-1 min-h-0 relative"
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
+        {isDragging && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-primary/5 border-2 border-dashed border-primary/40 rounded-md m-1 pointer-events-none">
+            <div className="flex flex-col items-center gap-2 text-primary">
+              <Upload className="w-8 h-8" />
+              <span className="text-sm font-medium">Drop file here</span>
+            </div>
+          </div>
+        )}
         {showDiff && diffLines ? (
           <DiffView lines={diffLines} side={side} />
         ) : (
@@ -386,7 +473,7 @@ function PayloadPanel({
             style={{ minHeight: "300px" }}
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder={`Paste your ${format.toUpperCase()} payload here...`}
+            placeholder={`Paste or drop your ${format.toUpperCase()} file here...`}
             spellCheck={false}
             data-testid={`textarea-${side}`}
           />
