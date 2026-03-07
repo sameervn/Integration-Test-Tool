@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { FileCode2, FlaskConical, Moon, Sun } from "lucide-react";
+import { FileCode2, FlaskConical, Workflow, Moon, Sun } from "lucide-react";
 
 function useTheme() {
   const [dark, setDark] = useState(() => {
@@ -35,6 +35,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
   const navItems = [
     { path: "/", label: "Compare", icon: FileCode2 },
     { path: "/test-cases", label: "Test Cases", icon: FlaskConical },
+    { path: "/simulation", label: "E2E Simulation", icon: Workflow },
   ];
 
   return (

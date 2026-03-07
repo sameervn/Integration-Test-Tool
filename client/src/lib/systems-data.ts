@@ -1,0 +1,928 @@
+export interface SystemDefinition {
+  id: string;
+  name: string;
+  category: string;
+  icon: string;
+  color: string;
+  description: string;
+  payloadFormat: "xml" | "json" | "csv" | "text";
+  samplePayloads: SamplePayload[];
+}
+
+export interface SamplePayload {
+  id: string;
+  name: string;
+  description: string;
+  content: string;
+  messageType: string;
+}
+
+export interface SimulationStep {
+  id: string;
+  label: string;
+  status: "pending" | "running" | "success" | "error";
+  detail: string;
+  timestamp?: number;
+  payload?: string;
+}
+
+export const systems: SystemDefinition[] = [
+  {
+    id: "sap-erp",
+    name: "SAP ERP",
+    category: "ERP",
+    icon: "S",
+    color: "bg-blue-600",
+    description: "SAP ERP system using IDoc and BAPI interfaces",
+    payloadFormat: "xml",
+    samplePayloads: [
+      {
+        id: "sap-orders01",
+        name: "Sales Order (ORDERS01)",
+        description: "IDoc for sales order creation",
+        messageType: "ORDERS01",
+        content: `<?xml version="1.0" encoding="UTF-8"?>
+<ORDERS01>
+  <IDOC BEGIN="1">
+    <EDI_DC40 SEGMENT="1">
+      <TABNAM>EDI_DC40</TABNAM>
+      <MANDT>800</MANDT>
+      <DOCNUM>0000000001234567</DOCNUM>
+      <IDOCTYP>ORDERS01</IDOCTYP>
+      <MESTYP>ORDERS</MESTYP>
+      <SNDPRT>LS</SNDPRT>
+      <SNDPRN>SENDER01</SNDPRN>
+      <RCVPRT>LS</RCVPRT>
+      <RCVPRN>RECEIVER01</RCVPRN>
+    </EDI_DC40>
+    <E1EDK01 SEGMENT="1">
+      <ACTION>000</ACTION>
+      <CURCY>USD</CURCY>
+      <BSART>NB</BSART>
+    </E1EDK01>
+    <E1EDK14 SEGMENT="1">
+      <QUESSION>001</QUESSION>
+      <ORGID>SALES_ORG_01</ORGID>
+    </E1EDK14>
+    <E1EDP01 SEGMENT="1">
+      <POSEX>000010</POSEX>
+      <MENGE>100</MENGE>
+      <MENEE>EA</MENEE>
+      <E1EDP19 SEGMENT="1">
+        <QUESSION>002</QUESSION>
+        <IDTNR>MAT-001</IDTNR>
+      </E1EDP19>
+    </E1EDP01>
+  </IDOC>
+</ORDERS01>`,
+      },
+      {
+        id: "sap-matmas05",
+        name: "Material Master (MATMAS05)",
+        description: "IDoc for material master distribution",
+        messageType: "MATMAS05",
+        content: `<?xml version="1.0" encoding="UTF-8"?>
+<MATMAS05>
+  <IDOC BEGIN="1">
+    <EDI_DC40 SEGMENT="1">
+      <TABNAM>EDI_DC40</TABNAM>
+      <MANDT>800</MANDT>
+      <DOCNUM>0000000002345678</DOCNUM>
+      <IDOCTYP>MATMAS05</IDOCTYP>
+      <MESTYP>MATMAS</MESTYP>
+      <SNDPRT>LS</SNDPRT>
+      <SNDPRN>SAPCLNT800</SNDPRN>
+    </EDI_DC40>
+    <E1MARAM SEGMENT="1">
+      <MATNR>MAT-001</MATNR>
+      <MBRSH>M</MBRSH>
+      <MTART>FERT</MTART>
+      <MEINS>EA</MEINS>
+      <BRGEW>1.500</BRGEW>
+      <NTGEW>1.200</NTGEW>
+      <GEWEI>KG</GEWEI>
+      <E1MAKTM SEGMENT="1">
+        <MSGFN>005</MSGFN>
+        <SPRAS>E</SPRAS>
+        <MAKTX>Finished Product A</MAKTX>
+      </E1MAKTM>
+    </E1MARAM>
+  </IDOC>
+</MATMAS05>`,
+      },
+      {
+        id: "sap-invoic02",
+        name: "Invoice (INVOIC02)",
+        description: "IDoc for invoice processing",
+        messageType: "INVOIC02",
+        content: `<?xml version="1.0" encoding="UTF-8"?>
+<INVOIC02>
+  <IDOC BEGIN="1">
+    <EDI_DC40 SEGMENT="1">
+      <TABNAM>EDI_DC40</TABNAM>
+      <DOCNUM>0000000003456789</DOCNUM>
+      <IDOCTYP>INVOIC02</IDOCTYP>
+      <MESTYP>INVOIC</MESTYP>
+    </EDI_DC40>
+    <E1EDK01 SEGMENT="1">
+      <CURCY>USD</CURCY>
+      <ZESSION>INV-2025-001</ZESSION>
+    </E1EDK01>
+    <E1EDP01 SEGMENT="1">
+      <POSEX>000010</POSEX>
+      <MENGE>50</MENGE>
+      <MENEE>EA</MENEE>
+      <VPREI>29.99</VPREI>
+      <NETWR>1499.50</NETWR>
+    </E1EDP01>
+  </IDOC>
+</INVOIC02>`,
+      },
+    ],
+  },
+  {
+    id: "salesforce",
+    name: "Salesforce",
+    category: "CRM",
+    icon: "SF",
+    color: "bg-sky-500",
+    description: "Salesforce CRM platform via REST/SOAP API",
+    payloadFormat: "json",
+    samplePayloads: [
+      {
+        id: "sf-account",
+        name: "Account",
+        description: "Salesforce Account object",
+        messageType: "Account",
+        content: `{
+  "attributes": {
+    "type": "Account",
+    "referenceId": "AccountRef1"
+  },
+  "Name": "Acme Corporation",
+  "AccountNumber": "ACC-001",
+  "Industry": "Technology",
+  "Type": "Customer - Direct",
+  "BillingStreet": "123 Main Street",
+  "BillingCity": "San Francisco",
+  "BillingState": "CA",
+  "BillingPostalCode": "94105",
+  "BillingCountry": "US",
+  "Phone": "+1-415-555-0100",
+  "Website": "https://acme.example.com",
+  "NumberOfEmployees": 500,
+  "AnnualRevenue": 50000000
+}`,
+      },
+      {
+        id: "sf-opportunity",
+        name: "Opportunity",
+        description: "Salesforce Opportunity object",
+        messageType: "Opportunity",
+        content: `{
+  "attributes": {
+    "type": "Opportunity",
+    "referenceId": "OppRef1"
+  },
+  "Name": "Acme - Enterprise License 2025",
+  "AccountId": "001xx000003DGbYAAW",
+  "StageName": "Proposal/Price Quote",
+  "Amount": 150000.00,
+  "CloseDate": "2025-06-30",
+  "Probability": 60,
+  "Type": "New Customer",
+  "LeadSource": "Web",
+  "Description": "Enterprise license renewal with expanded seats",
+  "NextStep": "Schedule executive review meeting"
+}`,
+      },
+      {
+        id: "sf-contact",
+        name: "Contact",
+        description: "Salesforce Contact object",
+        messageType: "Contact",
+        content: `{
+  "attributes": {
+    "type": "Contact",
+    "referenceId": "ContactRef1"
+  },
+  "FirstName": "Jane",
+  "LastName": "Smith",
+  "Email": "jane.smith@acme.example.com",
+  "Phone": "+1-415-555-0200",
+  "Title": "VP of Engineering",
+  "Department": "Engineering",
+  "AccountId": "001xx000003DGbYAAW",
+  "MailingStreet": "123 Main Street",
+  "MailingCity": "San Francisco",
+  "MailingState": "CA",
+  "MailingPostalCode": "94105"
+}`,
+      },
+    ],
+  },
+  {
+    id: "oracle-ebs",
+    name: "Oracle EBS",
+    category: "ERP",
+    icon: "OE",
+    color: "bg-red-600",
+    description: "Oracle E-Business Suite with XML Gateway",
+    payloadFormat: "xml",
+    samplePayloads: [
+      {
+        id: "oracle-po",
+        name: "Purchase Order",
+        description: "Oracle EBS Purchase Order XML",
+        messageType: "PROCESS_PO",
+        content: `<?xml version="1.0" encoding="UTF-8"?>
+<PROCESS_PO_007>
+  <HEADER_ID>10001</HEADER_ID>
+  <PO_NUMBER>PO-2025-001</PO_NUMBER>
+  <VENDOR_NAME>Global Supplies Inc.</VENDOR_NAME>
+  <VENDOR_SITE_CODE>MAIN</VENDOR_SITE_CODE>
+  <CURRENCY_CODE>USD</CURRENCY_CODE>
+  <CREATION_DATE>2025-01-15</CREATION_DATE>
+  <BUYER>JDOE</BUYER>
+  <LINES>
+    <LINE>
+      <LINE_NUM>1</LINE_NUM>
+      <ITEM_NUMBER>ITEM-001</ITEM_NUMBER>
+      <ITEM_DESCRIPTION>Widget Type A</ITEM_DESCRIPTION>
+      <QUANTITY>500</QUANTITY>
+      <UNIT_PRICE>12.50</UNIT_PRICE>
+      <UOM>EA</UOM>
+      <NEED_BY_DATE>2025-02-15</NEED_BY_DATE>
+    </LINE>
+    <LINE>
+      <LINE_NUM>2</LINE_NUM>
+      <ITEM_NUMBER>ITEM-002</ITEM_NUMBER>
+      <ITEM_DESCRIPTION>Widget Type B</ITEM_DESCRIPTION>
+      <QUANTITY>200</QUANTITY>
+      <UNIT_PRICE>25.00</UNIT_PRICE>
+      <UOM>EA</UOM>
+      <NEED_BY_DATE>2025-02-20</NEED_BY_DATE>
+    </LINE>
+  </LINES>
+</PROCESS_PO_007>`,
+      },
+      {
+        id: "oracle-invoice",
+        name: "AP Invoice",
+        description: "Oracle EBS Accounts Payable Invoice",
+        messageType: "AP_INVOICE",
+        content: `<?xml version="1.0" encoding="UTF-8"?>
+<AP_INVOICE_INTERFACE>
+  <INVOICE_NUM>INV-2025-0042</INVOICE_NUM>
+  <VENDOR_NAME>Global Supplies Inc.</VENDOR_NAME>
+  <INVOICE_DATE>2025-01-20</INVOICE_DATE>
+  <INVOICE_AMOUNT>11250.00</INVOICE_AMOUNT>
+  <INVOICE_CURRENCY_CODE>USD</INVOICE_CURRENCY_CODE>
+  <PAYMENT_METHOD>CHECK</PAYMENT_METHOD>
+  <TERMS_NAME>Net 30</TERMS_NAME>
+  <LINES>
+    <LINE>
+      <LINE_NUMBER>1</LINE_NUMBER>
+      <AMOUNT>6250.00</AMOUNT>
+      <DESCRIPTION>Widget Type A - 500 units</DESCRIPTION>
+      <DIST_CODE>01-110-5100</DIST_CODE>
+    </LINE>
+    <LINE>
+      <LINE_NUMBER>2</LINE_NUMBER>
+      <AMOUNT>5000.00</AMOUNT>
+      <DESCRIPTION>Widget Type B - 200 units</DESCRIPTION>
+      <DIST_CODE>01-110-5200</DIST_CODE>
+    </LINE>
+  </LINES>
+</AP_INVOICE_INTERFACE>`,
+      },
+    ],
+  },
+  {
+    id: "workday",
+    name: "Workday",
+    category: "HCM",
+    icon: "WD",
+    color: "bg-orange-500",
+    description: "Workday HCM and Finance platform",
+    payloadFormat: "xml",
+    samplePayloads: [
+      {
+        id: "wd-worker",
+        name: "Worker",
+        description: "Workday Worker SOAP request",
+        messageType: "Get_Workers",
+        content: `<?xml version="1.0" encoding="UTF-8"?>
+<env:Envelope xmlns:env="http://schemas.xmlsoap.org/soap/envelope/">
+  <env:Body>
+    <wd:Get_Workers_Request xmlns:wd="urn:com.workday/bsvc" wd:version="v40.0">
+      <wd:Request_References>
+        <wd:Worker_Reference>
+          <wd:ID wd:type="Employee_ID">EMP-001</wd:ID>
+        </wd:Worker_Reference>
+      </wd:Request_References>
+      <wd:Response_Filter>
+        <wd:Page>1</wd:Page>
+        <wd:Count>100</wd:Count>
+      </wd:Response_Filter>
+      <wd:Response_Group>
+        <wd:Include_Personal_Information>true</wd:Include_Personal_Information>
+        <wd:Include_Employment_Information>true</wd:Include_Employment_Information>
+        <wd:Include_Compensation>true</wd:Include_Compensation>
+      </wd:Response_Group>
+    </wd:Get_Workers_Request>
+  </env:Body>
+</env:Envelope>`,
+      },
+      {
+        id: "wd-hire",
+        name: "Hire Employee",
+        description: "Workday Hire Employee event",
+        messageType: "Hire_Employee",
+        content: `<?xml version="1.0" encoding="UTF-8"?>
+<env:Envelope xmlns:env="http://schemas.xmlsoap.org/soap/envelope/">
+  <env:Body>
+    <wd:Hire_Employee_Request xmlns:wd="urn:com.workday/bsvc" wd:version="v40.0">
+      <wd:Business_Process_Parameters>
+        <wd:Auto_Complete>true</wd:Auto_Complete>
+      </wd:Business_Process_Parameters>
+      <wd:Hire_Employee_Data>
+        <wd:Applicant_Data>
+          <wd:Personal_Data>
+            <wd:Name_Data>
+              <wd:Legal_Name_Data>
+                <wd:Name_Detail_Data>
+                  <wd:First_Name>John</wd:First_Name>
+                  <wd:Last_Name>Doe</wd:Last_Name>
+                </wd:Name_Detail_Data>
+              </wd:Legal_Name_Data>
+            </wd:Name_Data>
+            <wd:Contact_Data>
+              <wd:Email_Address_Data>
+                <wd:Email_Address>john.doe@company.com</wd:Email_Address>
+                <wd:Usage_Data wd:Public="true">
+                  <wd:Type_Data wd:Primary="true">
+                    <wd:Type_Reference>
+                      <wd:ID wd:type="Communication_Usage_Type_ID">WORK</wd:ID>
+                    </wd:Type_Reference>
+                  </wd:Type_Data>
+                </wd:Usage_Data>
+              </wd:Email_Address_Data>
+            </wd:Contact_Data>
+          </wd:Personal_Data>
+        </wd:Applicant_Data>
+        <wd:Organization_Reference>
+          <wd:ID wd:type="Organization_Reference_ID">ORG-ENG-001</wd:ID>
+        </wd:Organization_Reference>
+        <wd:Position_Reference>
+          <wd:ID wd:type="Position_ID">POS-DEV-042</wd:ID>
+        </wd:Position_Reference>
+        <wd:Hire_Date>2025-02-01</wd:Hire_Date>
+      </wd:Hire_Employee_Data>
+    </wd:Hire_Employee_Request>
+  </env:Body>
+</env:Envelope>`,
+      },
+    ],
+  },
+  {
+    id: "servicenow",
+    name: "ServiceNow",
+    category: "ITSM",
+    icon: "SN",
+    color: "bg-green-600",
+    description: "ServiceNow IT Service Management platform",
+    payloadFormat: "json",
+    samplePayloads: [
+      {
+        id: "sn-incident",
+        name: "Incident",
+        description: "ServiceNow Incident record",
+        messageType: "incident",
+        content: `{
+  "short_description": "Unable to access email application",
+  "description": "User reports email client shows connection error since 9:00 AM. Multiple users in Building A affected. VPN connected, other apps working fine.",
+  "caller_id": "USR-00142",
+  "category": "Network",
+  "subcategory": "Email",
+  "impact": "2",
+  "urgency": "2",
+  "priority": "3",
+  "assignment_group": "IT Support - Tier 1",
+  "assigned_to": "",
+  "state": "1",
+  "contact_type": "Phone",
+  "cmdb_ci": "Email Server - EXCH01",
+  "location": "Building A - Floor 3",
+  "opened_at": "2025-01-15T09:15:00Z"
+}`,
+      },
+      {
+        id: "sn-change",
+        name: "Change Request",
+        description: "ServiceNow Change Request record",
+        messageType: "change_request",
+        content: `{
+  "short_description": "Upgrade database server to PostgreSQL 16",
+  "description": "Upgrade the production database from PostgreSQL 14 to PostgreSQL 16 to leverage performance improvements and new features.",
+  "type": "Normal",
+  "category": "Hardware",
+  "priority": "3",
+  "risk": "Moderate",
+  "impact": "2",
+  "state": "New",
+  "assignment_group": "Database Administration",
+  "assigned_to": "DBA-TEAM-LEAD",
+  "start_date": "2025-02-01T02:00:00Z",
+  "end_date": "2025-02-01T06:00:00Z",
+  "implementation_plan": "1. Take backup\\n2. Stop application servers\\n3. Upgrade PostgreSQL\\n4. Run validation scripts\\n5. Start application servers",
+  "backout_plan": "Restore from backup, revert to PostgreSQL 14",
+  "test_plan": "Execute standard regression test suite"
+}`,
+      },
+    ],
+  },
+  {
+    id: "rest-api",
+    name: "REST API",
+    category: "Integration",
+    icon: "R",
+    color: "bg-violet-600",
+    description: "Generic REST API endpoint",
+    payloadFormat: "json",
+    samplePayloads: [
+      {
+        id: "rest-order",
+        name: "Create Order",
+        description: "REST API order creation payload",
+        messageType: "POST /api/orders",
+        content: `{
+  "orderId": "ORD-2025-00142",
+  "customerId": "CUST-001",
+  "orderDate": "2025-01-15T10:30:00Z",
+  "status": "pending",
+  "currency": "USD",
+  "items": [
+    {
+      "lineNumber": 1,
+      "productId": "PROD-A100",
+      "productName": "Enterprise Widget",
+      "quantity": 10,
+      "unitPrice": 49.99,
+      "totalPrice": 499.90
+    },
+    {
+      "lineNumber": 2,
+      "productId": "PROD-B200",
+      "productName": "Premium Gadget",
+      "quantity": 5,
+      "unitPrice": 129.99,
+      "totalPrice": 649.95
+    }
+  ],
+  "shippingAddress": {
+    "street": "456 Oak Avenue",
+    "city": "Austin",
+    "state": "TX",
+    "postalCode": "78701",
+    "country": "US"
+  },
+  "totalAmount": 1149.85
+}`,
+      },
+      {
+        id: "rest-customer",
+        name: "Customer Profile",
+        description: "REST API customer profile payload",
+        messageType: "POST /api/customers",
+        content: `{
+  "customerId": "CUST-001",
+  "firstName": "Robert",
+  "lastName": "Johnson",
+  "email": "robert.johnson@example.com",
+  "phone": "+1-512-555-0300",
+  "company": "Johnson Industries",
+  "tier": "Gold",
+  "addresses": [
+    {
+      "type": "billing",
+      "street": "789 Elm Drive",
+      "city": "Austin",
+      "state": "TX",
+      "postalCode": "78702",
+      "country": "US"
+    }
+  ],
+  "preferences": {
+    "language": "en",
+    "currency": "USD",
+    "notifications": true
+  }
+}`,
+      },
+    ],
+  },
+  {
+    id: "soap-service",
+    name: "SOAP Service",
+    category: "Integration",
+    icon: "WS",
+    color: "bg-amber-600",
+    description: "Generic SOAP Web Service",
+    payloadFormat: "xml",
+    samplePayloads: [
+      {
+        id: "soap-order",
+        name: "Submit Order",
+        description: "SOAP order submission request",
+        messageType: "SubmitOrder",
+        content: `<?xml version="1.0" encoding="UTF-8"?>
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ord="http://example.com/orders">
+  <soap:Header>
+    <ord:AuthToken>
+      <ord:Token>eyJhbGciOiJIUzI1NiJ9.sample</ord:Token>
+    </ord:AuthToken>
+  </soap:Header>
+  <soap:Body>
+    <ord:SubmitOrderRequest>
+      <ord:OrderHeader>
+        <ord:OrderNumber>SO-2025-00142</ord:OrderNumber>
+        <ord:OrderDate>2025-01-15</ord:OrderDate>
+        <ord:CustomerNumber>CUST-001</ord:CustomerNumber>
+        <ord:Currency>USD</ord:Currency>
+      </ord:OrderHeader>
+      <ord:OrderLines>
+        <ord:Line>
+          <ord:LineNumber>1</ord:LineNumber>
+          <ord:ItemNumber>ITEM-A100</ord:ItemNumber>
+          <ord:Description>Enterprise Widget</ord:Description>
+          <ord:Quantity>10</ord:Quantity>
+          <ord:UnitPrice>49.99</ord:UnitPrice>
+        </ord:Line>
+      </ord:OrderLines>
+    </ord:SubmitOrderRequest>
+  </soap:Body>
+</soap:Envelope>`,
+      },
+      {
+        id: "soap-status",
+        name: "Order Status Response",
+        description: "SOAP order status inquiry response",
+        messageType: "GetOrderStatus",
+        content: `<?xml version="1.0" encoding="UTF-8"?>
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ord="http://example.com/orders">
+  <soap:Body>
+    <ord:GetOrderStatusResponse>
+      <ord:OrderNumber>SO-2025-00142</ord:OrderNumber>
+      <ord:Status>Processing</ord:Status>
+      <ord:StatusDate>2025-01-15T14:30:00Z</ord:StatusDate>
+      <ord:EstimatedDelivery>2025-01-22</ord:EstimatedDelivery>
+      <ord:TrackingEvents>
+        <ord:Event>
+          <ord:Timestamp>2025-01-15T10:30:00Z</ord:Timestamp>
+          <ord:Description>Order received</ord:Description>
+        </ord:Event>
+        <ord:Event>
+          <ord:Timestamp>2025-01-15T14:30:00Z</ord:Timestamp>
+          <ord:Description>Payment confirmed</ord:Description>
+        </ord:Event>
+      </ord:TrackingEvents>
+    </ord:GetOrderStatusResponse>
+  </soap:Body>
+</soap:Envelope>`,
+      },
+    ],
+  },
+  {
+    id: "kafka",
+    name: "Apache Kafka",
+    category: "Messaging",
+    icon: "K",
+    color: "bg-neutral-700 dark:bg-neutral-500",
+    description: "Apache Kafka event streaming platform",
+    payloadFormat: "json",
+    samplePayloads: [
+      {
+        id: "kafka-order-event",
+        name: "Order Created Event",
+        description: "Kafka event for order creation",
+        messageType: "order.created",
+        content: `{
+  "eventId": "evt-a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "eventType": "order.created",
+  "eventTimestamp": "2025-01-15T10:30:00.000Z",
+  "source": "order-service",
+  "correlationId": "corr-xyz-001",
+  "data": {
+    "orderId": "ORD-2025-00142",
+    "customerId": "CUST-001",
+    "totalAmount": 1149.85,
+    "currency": "USD",
+    "itemCount": 2,
+    "status": "created"
+  },
+  "metadata": {
+    "version": "1.0",
+    "partition": 3,
+    "offset": 15042
+  }
+}`,
+      },
+      {
+        id: "kafka-user-event",
+        name: "User Updated Event",
+        description: "Kafka event for user profile update",
+        messageType: "user.updated",
+        content: `{
+  "eventId": "evt-f7g8h9i0-j1k2-3456-lmno-pq7890123456",
+  "eventType": "user.updated",
+  "eventTimestamp": "2025-01-15T11:00:00.000Z",
+  "source": "user-service",
+  "correlationId": "corr-abc-002",
+  "data": {
+    "userId": "USR-00142",
+    "changes": ["email", "phone"],
+    "previousValues": {
+      "email": "old.email@example.com",
+      "phone": "+1-555-0100"
+    },
+    "newValues": {
+      "email": "new.email@example.com",
+      "phone": "+1-555-0200"
+    }
+  },
+  "metadata": {
+    "version": "1.0",
+    "partition": 1,
+    "offset": 8901
+  }
+}`,
+      },
+    ],
+  },
+  {
+    id: "aws-sqs",
+    name: "AWS SQS/SNS",
+    category: "Cloud",
+    icon: "AWS",
+    color: "bg-yellow-600",
+    description: "Amazon Web Services messaging (SQS/SNS)",
+    payloadFormat: "json",
+    samplePayloads: [
+      {
+        id: "aws-sqs-msg",
+        name: "SQS Message",
+        description: "AWS SQS queue message",
+        messageType: "SQS",
+        content: `{
+  "MessageId": "msg-a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "ReceiptHandle": "AQEBwJnKyrHigUMZj6rYigCg...",
+  "Body": {
+    "type": "ORDER_NOTIFICATION",
+    "orderId": "ORD-2025-00142",
+    "action": "PROCESS",
+    "priority": "NORMAL",
+    "payload": {
+      "customerName": "Acme Corp",
+      "orderTotal": 1149.85,
+      "itemCount": 2
+    }
+  },
+  "Attributes": {
+    "ApproximateReceiveCount": "1",
+    "SentTimestamp": "1705312200000",
+    "SenderId": "AIDAEXAMPLE",
+    "ApproximateFirstReceiveTimestamp": "1705312201000"
+  },
+  "MessageAttributes": {
+    "Source": {
+      "DataType": "String",
+      "StringValue": "order-service"
+    }
+  }
+}`,
+      },
+    ],
+  },
+  {
+    id: "database",
+    name: "Database",
+    category: "Data Store",
+    icon: "DB",
+    color: "bg-emerald-600",
+    description: "Relational database (SQL-based payload)",
+    payloadFormat: "json",
+    samplePayloads: [
+      {
+        id: "db-insert",
+        name: "Insert Record",
+        description: "Database insert operation payload",
+        messageType: "INSERT",
+        content: `{
+  "operation": "INSERT",
+  "table": "orders",
+  "data": {
+    "order_id": "ORD-2025-00142",
+    "customer_id": "CUST-001",
+    "order_date": "2025-01-15T10:30:00Z",
+    "status": "pending",
+    "total_amount": 1149.85,
+    "currency": "USD",
+    "shipping_address": "456 Oak Avenue, Austin, TX 78701",
+    "created_at": "2025-01-15T10:30:00Z",
+    "updated_at": "2025-01-15T10:30:00Z"
+  }
+}`,
+      },
+      {
+        id: "db-batch",
+        name: "Batch Upsert",
+        description: "Database batch upsert operation",
+        messageType: "BATCH_UPSERT",
+        content: `{
+  "operation": "BATCH_UPSERT",
+  "table": "products",
+  "conflictKey": "product_id",
+  "records": [
+    {
+      "product_id": "PROD-A100",
+      "name": "Enterprise Widget",
+      "category": "Hardware",
+      "price": 49.99,
+      "stock_quantity": 1500,
+      "active": true
+    },
+    {
+      "product_id": "PROD-B200",
+      "name": "Premium Gadget",
+      "category": "Electronics",
+      "price": 129.99,
+      "stock_quantity": 800,
+      "active": true
+    }
+  ]
+}`,
+      },
+    ],
+  },
+];
+
+export function getSystemById(id: string): SystemDefinition | undefined {
+  return systems.find((s) => s.id === id);
+}
+
+export function getSystemCategories(): string[] {
+  return [...new Set(systems.map((s) => s.category))];
+}
+
+export function transformPayload(
+  sourcePayload: string,
+  sourceSystem: SystemDefinition,
+  targetSystem: SystemDefinition
+): string {
+  const sourceIsXml = sourceSystem.payloadFormat === "xml";
+  const targetIsXml = targetSystem.payloadFormat === "xml";
+  const sourceIsJson = sourceSystem.payloadFormat === "json";
+  const targetIsJson = targetSystem.payloadFormat === "json";
+
+  if (sourceIsXml && targetIsJson) {
+    return xmlToSimpleJson(sourcePayload, targetSystem);
+  }
+  if (sourceIsJson && targetIsXml) {
+    return jsonToSimpleXml(sourcePayload, targetSystem);
+  }
+  if (sourceIsJson && targetIsJson) {
+    return reformatJson(sourcePayload, targetSystem);
+  }
+  if (sourceIsXml && targetIsXml) {
+    return reformatXml(sourcePayload, targetSystem);
+  }
+  return sourcePayload;
+}
+
+function xmlToSimpleJson(xml: string, target: SystemDefinition): string {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(xml, "text/xml");
+
+  function elementToObj(el: Element): any {
+    const obj: any = {};
+    for (const attr of Array.from(el.attributes)) {
+      obj[`@${attr.name}`] = attr.value;
+    }
+    const children = Array.from(el.children);
+    if (children.length === 0) {
+      const text = el.textContent?.trim() || "";
+      if (Object.keys(obj).length > 0) {
+        obj["#text"] = text;
+        return obj;
+      }
+      return text;
+    }
+    for (const child of children) {
+      const key = child.localName;
+      const val = elementToObj(child);
+      if (obj[key] !== undefined) {
+        if (!Array.isArray(obj[key])) obj[key] = [obj[key]];
+        obj[key].push(val);
+      } else {
+        obj[key] = val;
+      }
+    }
+    return obj;
+  }
+
+  const result = {
+    transformedFrom: "XML",
+    targetSystem: target.name,
+    timestamp: new Date().toISOString(),
+    data: elementToObj(doc.documentElement),
+  };
+
+  return JSON.stringify(result, null, 2);
+}
+
+function jsonToSimpleXml(json: string, target: SystemDefinition): string {
+  try {
+    const data = JSON.parse(json);
+    const rootName = target.id.replace(/-/g, "_") + "_message";
+    const lines: string[] = [`<?xml version="1.0" encoding="UTF-8"?>`];
+    lines.push(`<${rootName}>`);
+    lines.push(`  <TransformMetadata>`);
+    lines.push(`    <TargetSystem>${target.name}</TargetSystem>`);
+    lines.push(`    <Timestamp>${new Date().toISOString()}</Timestamp>`);
+    lines.push(`  </TransformMetadata>`);
+    objToXml(data, lines, "  ");
+    lines.push(`</${rootName}>`);
+    return lines.join("\n");
+  } catch {
+    return `<!-- Transform error -->\n${json}`;
+  }
+}
+
+function objToXml(obj: any, lines: string[], indent: string): void {
+  if (typeof obj !== "object" || obj === null) return;
+  for (const [key, value] of Object.entries(obj)) {
+    const safeKey = key.replace(/[^a-zA-Z0-9_]/g, "_");
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (typeof item === "object" && item !== null) {
+          lines.push(`${indent}<${safeKey}>`);
+          objToXml(item, lines, indent + "  ");
+          lines.push(`${indent}</${safeKey}>`);
+        } else {
+          lines.push(`${indent}<${safeKey}>${escapeXml(String(item))}</${safeKey}>`);
+        }
+      }
+    } else if (typeof value === "object" && value !== null) {
+      lines.push(`${indent}<${safeKey}>`);
+      objToXml(value, lines, indent + "  ");
+      lines.push(`${indent}</${safeKey}>`);
+    } else {
+      lines.push(`${indent}<${safeKey}>${escapeXml(String(value))}</${safeKey}>`);
+    }
+  }
+}
+
+function escapeXml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function reformatJson(json: string, target: SystemDefinition): string {
+  try {
+    const data = JSON.parse(json);
+    return JSON.stringify(
+      {
+        transformedPayload: {
+          targetSystem: target.name,
+          timestamp: new Date().toISOString(),
+          data: data,
+        },
+      },
+      null,
+      2
+    );
+  } catch {
+    return json;
+  }
+}
+
+function reformatXml(xml: string, target: SystemDefinition): string {
+  const timestamp = new Date().toISOString();
+  const strippedXml = xml.replace(/<\?xml[^?]*\?>\s*/g, "").trim();
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<TransformedMessage>
+  <Header>
+    <TargetSystem>${escapeXml(target.name)}</TargetSystem>
+    <Timestamp>${timestamp}</Timestamp>
+  </Header>
+  <Payload>
+    <![CDATA[
+${strippedXml}
+    ]]>
+  </Payload>
+</TransformedMessage>`;
+}

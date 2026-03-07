@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import ComparePage from "@/pages/compare";
 import TestCasesPage from "@/pages/test-cases";
+import SimulationPage from "@/pages/simulation";
 import AppLayout from "@/components/app-layout";
 
 function Router() {
@@ -13,6 +14,7 @@ function Router() {
     <Switch>
       <Route path="/" component={ComparePage} />
       <Route path="/test-cases" component={TestCasesPage} />
+      <Route path="/simulation" component={SimulationPage} />
       <Route component={NotFound} />
     </Switch>
   );

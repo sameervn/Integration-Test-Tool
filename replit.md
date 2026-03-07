@@ -1,6 +1,6 @@
 # Payload Compare
 
-A client-side payload comparison and test case generation tool.
+A client-side payload comparison and developer tooling app.
 
 ## Features
 
@@ -25,6 +25,18 @@ A client-side payload comparison and test case generation tool.
 - Copy, download, or send test cases directly to the Compare page
 - Drag-and-drop file upload support
 
+### E2E Simulation (/simulation)
+- Simulate end-to-end message flow between enterprise systems
+- 10 systems: SAP ERP, Salesforce, Oracle EBS, Workday, ServiceNow, REST API, SOAP Service, Kafka, AWS SQS/SNS, Database
+- Standard sample payloads per system (IDocs, SOAP envelopes, REST JSON, events, etc.)
+- Animated step-by-step simulation: Prepare → Validate → Transform → Route → Receive → Acknowledge
+- Automatic payload transformation between formats (XML↔JSON, XML↔XML, JSON↔JSON)
+- Visual progress bar with system badges
+- Expand each step to inspect payload with line numbers
+- Copy payload from any step
+- "Compare Payloads" sends source + transformed payload to Compare page
+- Cancellation on selection change or component unmount
+
 ## Architecture
 - **Frontend-only tool** - no database or backend API needed
 - Built with React + TypeScript + Tailwind CSS + shadcn/ui
@@ -36,9 +48,14 @@ A client-side payload comparison and test case generation tool.
 - `client/src/components/app-layout.tsx` - Shared layout with navigation and theme toggle
 - `client/src/pages/compare.tsx` - Payload compare page
 - `client/src/pages/test-cases.tsx` - XSD/WSDL test case generator page
+- `client/src/pages/simulation.tsx` - E2E system simulation page
 - `client/src/lib/diff-utils.ts` - Diff computation, formatting, validation utilities
 - `client/src/lib/schema-parser.ts` - XSD/WSDL parsing and test case generation
+- `client/src/lib/systems-data.ts` - System definitions, sample payloads, and transformation logic
 - `client/src/App.tsx` - Router setup
+
+## Cross-Page Integration
+- sessionStorage keys: `compare-left`, `compare-right`, `compare-format` for passing payloads to Compare page
 
 ## Running
 - `npm run dev` starts the Express + Vite dev server on port 5000
