@@ -31,7 +31,14 @@ A client-side payload comparison and developer tooling app.
 - Standard sample payloads per system (IDocs, SOAP envelopes, REST JSON, events, etc.)
 - Animated step-by-step simulation: Prepare → Validate → Transform → Route → Receive → Acknowledge
 - Automatic payload transformation between formats (XML↔JSON, XML↔XML, JSON↔JSON)
-- Visual progress bar with system badges
+- **Middleware Interface** (optional): toggle on to route through a middleware layer
+  - 6 middleware options: MuleSoft, Dell Boomi, SAP CPI, IBM ACE, Azure Integration, WSO2
+  - Interface validation: connectivity, format conversion, field mapping coverage, business key mapping, numeric precision, date format, error handling, message tracking
+  - Field mapping panel: extracts fields from source payload, generates source→target mappings with status (mapped/default/unmapped)
+  - Validation failures stop the simulation and show error state
+  - Warnings are surfaced in the validation report and ACK
+  - Middleware steps: Receive → Interface Validate → Field Map & Transform → Route to Target
+- Visual progress bar with system badges (and middleware badge when enabled)
 - Expand each step to inspect payload with line numbers
 - Copy payload from any step
 - "Compare Payloads" sends source + transformed payload to Compare page

@@ -24,6 +24,7 @@ export interface SimulationStep {
   detail: string;
   timestamp?: number;
   payload?: string;
+  stepType?: "middleware";
 }
 
 export const systems: SystemDefinition[] = [
@@ -766,6 +767,270 @@ export const systems: SystemDefinition[] = [
     ],
   },
 ];
+
+export interface MiddlewareDefinition {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  description: string;
+}
+
+export interface FieldMapping {
+  sourceField: string;
+  targetField: string;
+  transformation: string;
+  status: "mapped" | "default" | "unmapped";
+}
+
+export interface InterfaceValidation {
+  status: "pass" | "warn" | "fail";
+  label: string;
+  detail: string;
+}
+
+export const middlewares: MiddlewareDefinition[] = [
+  { id: "mulesoft", name: "MuleSoft", icon: "MS", color: "bg-blue-500", description: "MuleSoft Anypoint Platform" },
+  { id: "dell-boomi", name: "Dell Boomi", icon: "DB", color: "bg-indigo-500", description: "Dell Boomi AtomSphere" },
+  { id: "sap-cpi", name: "SAP CPI", icon: "CPI", color: "bg-blue-700", description: "SAP Cloud Platform Integration" },
+  { id: "ibm-iib", name: "IBM ACE", icon: "ACE", color: "bg-slate-700", description: "IBM App Connect Enterprise" },
+  { id: "azure-is", name: "Azure Integration", icon: "AZ", color: "bg-cyan-600", description: "Azure Integration Services" },
+  { id: "ws02", name: "WSO2", icon: "W2", color: "bg-orange-600", description: "WSO2 Enterprise Integrator" },
+];
+
+export function getMiddlewareById(id: string): MiddlewareDefinition | undefined {
+  return middlewares.find((m) => m.id === id);
+}
+
+export function generateFieldMappings(
+  sourcePayload: string,
+  sourceSystem: SystemDefinition,
+  targetSystem: SystemDefinition
+): FieldMapping[] {
+  const sourceFields = extractFields(sourcePayload, sourceSystem.payloadFormat);
+  const targetFields = guessTargetFields(sourceFields, sourceSystem, targetSystem);
+  return targetFields;
+}
+
+function extractFields(payload: string, format: string): string[] {
+  if (format === "xml") {
+    return extractXmlFields(payload);
+  }
+  if (format === "json") {
+    return extractJsonFields(payload);
+  }
+  return [];
+}
+
+function extractXmlFields(xml: string): string[] {
+  const fields: string[] = [];
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(xml, "text/xml");
+  function walk(el: Element, path: string) {
+    const name = el.localName;
+    const currentPath = path ? `${path}/${name}` : name;
+    const children = Array.from(el.children);
+    if (children.length === 0) {
+      fields.push(currentPath);
+    } else {
+      const seen = new Set<string>();
+      for (const child of children) {
+        const childName = child.localName;
+        if (!seen.has(childName)) {
+          seen.add(childName);
+          walk(child, currentPath);
+        }
+      }
+    }
+  }
+  if (doc.documentElement) walk(doc.documentElement, "");
+  return fields;
+}
+
+function extractJsonFields(json: string): string[] {
+  try {
+    const data = JSON.parse(json);
+    const fields: string[] = [];
+    function walk(obj: any, path: string) {
+      if (typeof obj !== "object" || obj === null) {
+        fields.push(path);
+        return;
+      }
+      if (Array.isArray(obj)) {
+        if (obj.length > 0 && typeof obj[0] === "object") {
+          walk(obj[0], path + "[]");
+        } else {
+          fields.push(path + "[]");
+        }
+        return;
+      }
+      for (const [key, value] of Object.entries(obj)) {
+        walk(value, path ? `${path}.${key}` : key);
+      }
+    }
+    walk(data, "");
+    return fields;
+  } catch {
+    return [];
+  }
+}
+
+const fieldNameMap: Record<string, string[]> = {
+  order: ["orderId", "OrderNumber", "PO_NUMBER", "order_id", "SO_NUMBER", "BSART"],
+  customer: ["customerId", "CustomerNumber", "VENDOR_NAME", "AccountId", "caller_id", "customer_id"],
+  amount: ["Amount", "totalAmount", "INVOICE_AMOUNT", "NETWR", "total_amount", "orderTotal", "AnnualRevenue"],
+  date: ["orderDate", "OrderDate", "CREATION_DATE", "CloseDate", "opened_at", "order_date", "INVOICE_DATE"],
+  name: ["Name", "customerName", "VENDOR_NAME", "FirstName", "LastName", "MAKTX", "short_description", "name"],
+  status: ["status", "Status", "StageName", "state"],
+  quantity: ["quantity", "Quantity", "MENGE", "QUANTITY", "stock_quantity"],
+  price: ["unitPrice", "UnitPrice", "UNIT_PRICE", "VPREI", "price"],
+  currency: ["currency", "Currency", "CURCY", "CURRENCY_CODE", "INVOICE_CURRENCY_CODE"],
+  description: ["description", "Description", "ITEM_DESCRIPTION", "DESCRIPTION", "MAKTX"],
+  email: ["email", "Email", "Email_Address"],
+  phone: ["phone", "Phone"],
+  address: ["shippingAddress", "BillingStreet", "MailingStreet", "street", "shipping_address"],
+  item: ["productId", "ItemNumber", "ITEM_NUMBER", "MATNR", "IDTNR", "product_id"],
+};
+
+function guessTargetFields(
+  sourceFields: string[],
+  source: SystemDefinition,
+  target: SystemDefinition
+): FieldMapping[] {
+  const mappings: FieldMapping[] = [];
+  for (const sf of sourceFields) {
+    const leafName = sf.split(/[./\[\]]/).filter(Boolean).pop() || sf;
+    let matchedCategory = "";
+    for (const [category, names] of Object.entries(fieldNameMap)) {
+      if (names.some((n) => leafName.toLowerCase().includes(n.toLowerCase()) || n.toLowerCase().includes(leafName.toLowerCase()))) {
+        matchedCategory = category;
+        break;
+      }
+    }
+
+    if (matchedCategory) {
+      const targetCandidates = fieldNameMap[matchedCategory];
+      const targetLeaf = targetCandidates.find((c) => c !== leafName) || targetCandidates[0];
+      const targetPath = target.payloadFormat === "xml"
+        ? `${target.id.replace(/-/g, "_")}/${targetLeaf}`
+        : targetLeaf;
+      mappings.push({
+        sourceField: sf,
+        targetField: targetPath,
+        transformation: source.payloadFormat !== target.payloadFormat
+          ? `${source.payloadFormat.toUpperCase()} → ${target.payloadFormat.toUpperCase()} conversion`
+          : "Direct mapping",
+        status: "mapped",
+      });
+    } else {
+      const isCommonField = /^(type|id|version|xmlns|segment|tabnam|mandt|begin|msgfn|sndprt|rcvprt|sndprn|rcvprn|docnum|idoctyp|mestyp|referenceId)$/i.test(leafName);
+      if (isCommonField) {
+        mappings.push({
+          sourceField: sf,
+          targetField: "",
+          transformation: "No target mapping found",
+          status: "unmapped",
+        });
+      } else {
+        const targetPath = target.payloadFormat === "xml"
+          ? `${target.id.replace(/-/g, "_")}/${leafName}`
+          : leafName;
+        mappings.push({
+          sourceField: sf,
+          targetField: targetPath,
+          transformation: "Default (pass-through)",
+          status: "default",
+        });
+      }
+    }
+  }
+  return mappings;
+}
+
+export function validateInterface(
+  sourceSystem: SystemDefinition,
+  targetSystem: SystemDefinition,
+  mappings: FieldMapping[],
+  middlewareName: string
+): InterfaceValidation[] {
+  const validations: InterfaceValidation[] = [];
+  const mapped = mappings.filter((m) => m.status === "mapped").length;
+  const defaulted = mappings.filter((m) => m.status === "default").length;
+  const unmapped = mappings.filter((m) => m.status === "unmapped").length;
+  const total = mappings.length;
+
+  validations.push({
+    status: "pass",
+    label: "Connectivity",
+    detail: `${middlewareName} adapter configured for ${sourceSystem.name} → ${targetSystem.name}`,
+  });
+
+  if (sourceSystem.payloadFormat !== targetSystem.payloadFormat) {
+    validations.push({
+      status: "pass",
+      label: "Format Conversion",
+      detail: `${sourceSystem.payloadFormat.toUpperCase()} → ${targetSystem.payloadFormat.toUpperCase()} transformer available`,
+    });
+  } else {
+    validations.push({
+      status: "pass",
+      label: "Format Compatibility",
+      detail: `Both systems use ${sourceSystem.payloadFormat.toUpperCase()} — no format conversion needed`,
+    });
+  }
+
+  const mappingPct = total > 0 ? Math.round((mapped / total) * 100) : 0;
+  validations.push({
+    status: mappingPct >= 80 ? "pass" : mappingPct >= 50 ? "warn" : "fail",
+    label: "Field Mapping Coverage",
+    detail: `${mapped}/${total} fields mapped (${mappingPct}%), ${defaulted} default, ${unmapped} unmapped`,
+  });
+
+  const hasOrderFields = mappings.some((m) => m.sourceField.toLowerCase().includes("order") || m.sourceField.toLowerCase().includes("po_number"));
+  const hasAmountFields = mappings.some((m) => m.sourceField.toLowerCase().includes("amount") || m.sourceField.toLowerCase().includes("price") || m.sourceField.toLowerCase().includes("netwr"));
+
+  if (hasOrderFields) {
+    validations.push({
+      status: "pass",
+      label: "Business Key Mapping",
+      detail: "Order/document identifier fields are mapped between systems",
+    });
+  }
+
+  if (hasAmountFields && sourceSystem.payloadFormat !== targetSystem.payloadFormat) {
+    validations.push({
+      status: "warn",
+      label: "Numeric Precision",
+      detail: "Monetary fields detected — verify decimal precision is preserved during format conversion",
+    });
+  }
+
+  validations.push({
+    status: "pass",
+    label: "Error Handling",
+    detail: `${middlewareName} retry policy: 3 attempts with exponential backoff`,
+  });
+
+  const hasDateFields = mappings.some((m) => {
+    const leaf = m.sourceField.split(/[./]/).pop()?.toLowerCase() || "";
+    return leaf.includes("date") || leaf.includes("timestamp") || leaf.includes("time");
+  });
+  if (hasDateFields) {
+    validations.push({
+      status: "warn",
+      label: "Date Format",
+      detail: "Date/time fields detected — ensure timezone handling is consistent between systems",
+    });
+  }
+
+  validations.push({
+    status: "pass",
+    label: "Message Tracking",
+    detail: `Correlation ID and audit logging enabled on ${middlewareName}`,
+  });
+
+  return validations;
+}
 
 export function getSystemById(id: string): SystemDefinition | undefined {
   return systems.find((s) => s.id === id);

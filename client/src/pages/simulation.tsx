@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Switch as ToggleSwitch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import {
   Play,
@@ -21,23 +22,38 @@ import {
   ChevronRight,
   Send,
   Zap,
+  ShieldCheck,
+  GitBranch,
+  TriangleAlert,
 } from "lucide-react";
 import {
   systems,
+  middlewares,
   getSystemById,
+  getMiddlewareById,
   transformPayload,
+  generateFieldMappings,
+  validateInterface,
   type SystemDefinition,
+  type MiddlewareDefinition,
   type SamplePayload,
   type SimulationStep,
+  type FieldMapping,
+  type InterfaceValidation,
 } from "@/lib/systems-data";
 
 export default function SimulationPage() {
   const [senderId, setSenderId] = useState("");
   const [receiverId, setReceiverId] = useState("");
   const [selectedPayloadId, setSelectedPayloadId] = useState("");
+  const [middlewareEnabled, setMiddlewareEnabled] = useState(false);
+  const [middlewareId, setMiddlewareId] = useState("");
   const [simulationSteps, setSimulationSteps] = useState<SimulationStep[]>([]);
   const [isRunning, setIsRunning] = useState(false);
   const [expandedStep, setExpandedStep] = useState<string | null>(null);
+  const [fieldMappings, setFieldMappings] = useState<FieldMapping[]>([]);
+  const [validationResults, setValidationResults] = useState<InterfaceValidation[]>([]);
+  const [showMappingPanel, setShowMappingPanel] = useState(false);
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const cancelRef = useRef(false);
@@ -45,6 +61,7 @@ export default function SimulationPage() {
   const senderSystem = senderId ? getSystemById(senderId) : undefined;
   const receiverSystem = receiverId ? getSystemById(receiverId) : undefined;
   const selectedPayload = senderSystem?.samplePayloads.find((p) => p.id === selectedPayloadId);
+  const middleware = middlewareId ? getMiddlewareById(middlewareId) : undefined;
 
   useEffect(() => {
     cancelRef.current = true;
@@ -52,6 +69,9 @@ export default function SimulationPage() {
     setSelectedPayloadId("");
     setSimulationSteps([]);
     setExpandedStep(null);
+    setFieldMappings([]);
+    setValidationResults([]);
+    setShowMappingPanel(false);
   }, [senderId]);
 
   useEffect(() => {
@@ -59,11 +79,28 @@ export default function SimulationPage() {
     setIsRunning(false);
     setSimulationSteps([]);
     setExpandedStep(null);
-  }, [receiverId, selectedPayloadId]);
+    setFieldMappings([]);
+    setValidationResults([]);
+    setShowMappingPanel(false);
+  }, [receiverId, selectedPayloadId, middlewareEnabled, middlewareId]);
 
   useEffect(() => {
     return () => { cancelRef.current = true; };
   }, []);
+
+  useEffect(() => {
+    if (senderSystem && receiverSystem && selectedPayload && middlewareEnabled && middleware) {
+      const mappings = generateFieldMappings(selectedPayload.content, senderSystem, receiverSystem);
+      setFieldMappings(mappings);
+      const validations = validateInterface(senderSystem, receiverSystem, mappings, middleware.name);
+      setValidationResults(validations);
+      setShowMappingPanel(true);
+    } else {
+      setFieldMappings([]);
+      setValidationResults([]);
+      setShowMappingPanel(false);
+    }
+  }, [senderSystem, receiverSystem, selectedPayload, middlewareEnabled, middleware]);
 
   const runSimulation = useCallback(async () => {
     if (!senderSystem || !receiverSystem || !selectedPayload) {
@@ -73,6 +110,7 @@ export default function SimulationPage() {
 
     cancelRef.current = false;
     setIsRunning(true);
+    setShowMappingPanel(false);
 
     const steps: SimulationStep[] = [
       {
@@ -88,35 +126,77 @@ export default function SimulationPage() {
         status: "pending",
         detail: `Validating ${senderSystem.payloadFormat.toUpperCase()} structure and required fields`,
       },
+    ];
+
+    if (middlewareEnabled && middleware) {
+      steps.push(
+        {
+          id: "step-mw-receive",
+          label: `${middleware.name}: Receive Message`,
+          status: "pending",
+          detail: `${middleware.name} adapter receiving inbound ${senderSystem.payloadFormat.toUpperCase()} from ${senderSystem.name}`,
+          stepType: "middleware",
+        },
+        {
+          id: "step-mw-validate",
+          label: `${middleware.name}: Interface Validation`,
+          status: "pending",
+          detail: `Validating interface contract and field mapping between ${senderSystem.name} → ${receiverSystem.name}`,
+          stepType: "middleware",
+        },
+        {
+          id: "step-mw-map",
+          label: `${middleware.name}: Field Mapping & Transform`,
+          status: "pending",
+          detail: `Applying ${fieldMappings.filter((m) => m.status === "mapped").length} field mappings, ${fieldMappings.filter((m) => m.status === "default").length} pass-through`,
+          stepType: "middleware",
+        },
+        {
+          id: "step-mw-route",
+          label: `${middleware.name}: Route to Target`,
+          status: "pending",
+          detail: `Routing transformed message to ${receiverSystem.name} via ${middleware.name}`,
+          stepType: "middleware",
+        }
+      );
+    } else {
+      steps.push(
+        {
+          id: "step-3",
+          label: "Payload Transformation",
+          status: "pending",
+          detail: `Converting from ${senderSystem.payloadFormat.toUpperCase()} (${senderSystem.name}) to ${receiverSystem.payloadFormat.toUpperCase()} (${receiverSystem.name})`,
+        },
+        {
+          id: "step-4",
+          label: "Message Routing",
+          status: "pending",
+          detail: `Routing message to ${receiverSystem.name} endpoint`,
+        }
+      );
+    }
+
+    steps.push(
       {
-        id: "step-3",
-        label: "Payload Transformation",
-        status: "pending",
-        detail: `Converting from ${senderSystem.payloadFormat.toUpperCase()} (${senderSystem.name}) to ${receiverSystem.payloadFormat.toUpperCase()} (${receiverSystem.name})`,
-      },
-      {
-        id: "step-4",
-        label: "Message Routing",
-        status: "pending",
-        detail: `Routing message to ${receiverSystem.name} endpoint`,
-      },
-      {
-        id: "step-5",
+        id: "step-receive",
         label: `${receiverSystem.name}: Receive & Process`,
         status: "pending",
         detail: `${receiverSystem.name} processing inbound ${receiverSystem.payloadFormat.toUpperCase()} message`,
       },
       {
-        id: "step-6",
+        id: "step-ack",
         label: "Acknowledgment",
         status: "pending",
-        detail: `${receiverSystem.name} sends acknowledgment back to ${senderSystem.name}`,
-      },
-    ];
+        detail: middlewareEnabled && middleware
+          ? `${receiverSystem.name} sends ACK via ${middleware.name} back to ${senderSystem.name}`
+          : `${receiverSystem.name} sends acknowledgment back to ${senderSystem.name}`,
+      }
+    );
 
     setSimulationSteps([...steps]);
 
-    const delays = [800, 600, 1200, 500, 900, 400];
+    const baseDelay = 600;
+    let transformedPayload = "";
 
     for (let i = 0; i < steps.length; i++) {
       if (cancelRef.current) break;
@@ -126,31 +206,92 @@ export default function SimulationPage() {
       setSimulationSteps([...steps]);
       setExpandedStep(steps[i].id);
 
-      await sleep(delays[i]);
-
+      const delay = steps[i].stepType === "middleware" ? baseDelay + 400 : baseDelay + Math.random() * 400;
+      await sleep(delay);
       if (cancelRef.current) break;
 
-      if (i === 2) {
-        try {
-          const transformed = transformPayload(selectedPayload.content, senderSystem, receiverSystem);
-          steps[i].payload = transformed;
-        } catch {
-          steps[i].payload = selectedPayload.content;
+      if (steps[i].id === "step-mw-validate") {
+        const hasFail = validationResults.some((v) => v.status === "fail");
+        const hasWarn = validationResults.some((v) => v.status === "warn");
+        const overallStatus = hasFail ? "FAILED" : hasWarn ? "PASSED WITH WARNINGS" : "PASSED";
+        const valSummary = validationResults.map((v) => {
+          const icon = v.status === "pass" ? "PASS" : v.status === "warn" ? "WARN" : "FAIL";
+          return `[${icon}] ${v.label}: ${v.detail}`;
+        }).join("\n");
+        steps[i].payload = `Interface Validation Report\n${"=".repeat(40)}\nMiddleware: ${middleware!.name}\nSource: ${senderSystem.name} (${senderSystem.payloadFormat.toUpperCase()})\nTarget: ${receiverSystem.name} (${receiverSystem.payloadFormat.toUpperCase()})\nResult: ${overallStatus}\n${"=".repeat(40)}\n\n${valSummary}`;
+
+        if (hasFail) {
+          steps[i].status = "error";
+          steps[i].detail = `Interface validation FAILED — ${validationResults.filter((v) => v.status === "fail").length} check(s) failed`;
+          setSimulationSteps([...steps]);
+          setIsRunning(false);
+          toast({ title: "Validation failed", description: "Interface validation failed. Review the validation report for details.", variant: "destructive" });
+          return;
         }
       }
 
-      if (i === 4) {
-        steps[i].payload = steps[2].payload;
+      if (steps[i].id === "step-mw-map") {
+        try {
+          transformedPayload = transformPayload(selectedPayload.content, senderSystem, receiverSystem);
+          steps[i].payload = transformedPayload;
+        } catch {
+          transformedPayload = selectedPayload.content;
+          steps[i].payload = transformedPayload;
+        }
+
+        const mappingSummary = fieldMappings.slice(0, 15).map((m) => {
+          const icon = m.status === "mapped" ? "[M]" : m.status === "default" ? "[D]" : "[U]";
+          return `${icon} ${m.sourceField}  →  ${m.targetField}  (${m.transformation})`;
+        }).join("\n");
+        const extraCount = fieldMappings.length - 15;
+        steps[i].payload = `Field Mapping Report (${middleware!.name})\n${"=".repeat(40)}\nTotal fields: ${fieldMappings.length}\nMapped: ${fieldMappings.filter((f) => f.status === "mapped").length} | Default: ${fieldMappings.filter((f) => f.status === "default").length} | Unmapped: ${fieldMappings.filter((f) => f.status === "unmapped").length}\n${"=".repeat(40)}\n\n${mappingSummary}${extraCount > 0 ? `\n... and ${extraCount} more fields` : ""}\n\n${"=".repeat(40)}\nTransformed Payload:\n${"=".repeat(40)}\n${transformedPayload}`;
       }
 
-      if (i === 5) {
+      if (steps[i].id === "step-3") {
+        try {
+          transformedPayload = transformPayload(selectedPayload.content, senderSystem, receiverSystem);
+          steps[i].payload = transformedPayload;
+        } catch {
+          transformedPayload = selectedPayload.content;
+          steps[i].payload = transformedPayload;
+        }
+      }
+
+      if (steps[i].id === "step-mw-route") {
+        steps[i].payload = JSON.stringify({
+          routingDecision: {
+            middleware: middleware!.name,
+            sourceSystem: senderSystem.name,
+            targetSystem: receiverSystem.name,
+            targetEndpoint: `${receiverSystem.id}.adapter.endpoint`,
+            protocol: receiverSystem.payloadFormat === "xml" ? "SOAP/HTTP" : "REST/HTTPS",
+            correlationId: `CORR-${Date.now()}`,
+          },
+        }, null, 2);
+      }
+
+      if (steps[i].id === "step-receive") {
+        steps[i].payload = transformedPayload || steps.find((s) => s.id === "step-3")?.payload;
+      }
+
+      if (steps[i].id === "step-ack") {
+        const totalTime = steps.reduce((acc, s) => {
+          if (s.timestamp && steps[0].timestamp) return Math.max(acc, s.timestamp - steps[0].timestamp);
+          return acc;
+        }, 0);
         steps[i].payload = JSON.stringify({
           status: "ACK",
           messageId: `MSG-${Date.now()}`,
           timestamp: new Date().toISOString(),
           result: "SUCCESS",
           targetSystem: receiverSystem.name,
-          processingTime: `${delays.slice(0, i + 1).reduce((a, b) => a + b, 0)}ms`,
+          ...(middlewareEnabled && middleware ? {
+            middleware: middleware.name,
+            validationStatus: validationResults.some((v) => v.status === "warn") ? "PASSED_WITH_WARNINGS" : "PASSED",
+            mappedFields: fieldMappings.filter((f) => f.status === "mapped").length,
+            unmappedFields: fieldMappings.filter((f) => f.status === "unmapped").length,
+          } : {}),
+          processingTime: `${totalTime}ms`,
         }, null, 2);
       }
 
@@ -161,16 +302,19 @@ export default function SimulationPage() {
     setIsRunning(false);
 
     if (!cancelRef.current) {
-      toast({ title: "Simulation complete", description: `Message delivered from ${senderSystem.name} to ${receiverSystem.name}.` });
+      toast({ title: "Simulation complete", description: `Message delivered from ${senderSystem.name} to ${receiverSystem.name}${middlewareEnabled && middleware ? ` via ${middleware.name}` : ""}.` });
     }
-  }, [senderSystem, receiverSystem, selectedPayload, toast]);
+  }, [senderSystem, receiverSystem, selectedPayload, middlewareEnabled, middleware, fieldMappings, validationResults, toast]);
 
   const handleReset = useCallback(() => {
     cancelRef.current = true;
     setIsRunning(false);
     setSimulationSteps([]);
     setExpandedStep(null);
-  }, []);
+    if (senderSystem && receiverSystem && selectedPayload && middlewareEnabled && middleware) {
+      setShowMappingPanel(true);
+    }
+  }, [senderSystem, receiverSystem, selectedPayload, middlewareEnabled, middleware]);
 
   const handleCopy = useCallback(async (text: string) => {
     try {
@@ -181,16 +325,29 @@ export default function SimulationPage() {
     }
   }, [toast]);
 
-  const handleSendToCompare = useCallback((payload1: string, payload2: string) => {
-    sessionStorage.setItem("compare-left", payload1);
-    sessionStorage.setItem("compare-right", payload2);
-    const isXml = payload1.trim().startsWith("<") || payload2.trim().startsWith("<");
+  const handleSendToCompare = useCallback(() => {
+    const sourceStep = simulationSteps.find((s) => s.id === "step-1");
+    const transformStep = simulationSteps.find((s) => s.id === "step-mw-map" || s.id === "step-3");
+    if (!sourceStep?.payload || !transformStep?.payload) return;
+
+    let transformedContent = transformStep.payload;
+    if (transformStep.id === "step-mw-map" && transformedContent.includes("Transformed Payload:")) {
+      const marker = "Transformed Payload:\n" + "=".repeat(40) + "\n";
+      const idx = transformedContent.indexOf(marker);
+      if (idx >= 0) transformedContent = transformedContent.slice(idx + marker.length);
+    }
+
+    sessionStorage.setItem("compare-left", sourceStep.payload);
+    sessionStorage.setItem("compare-right", transformedContent);
+    const isXml = sourceStep.payload.trim().startsWith("<") || transformedContent.trim().startsWith("<");
     sessionStorage.setItem("compare-format", isXml ? "xml" : "json");
     navigate("/");
     toast({ title: "Sent to Compare", description: "Source and transformed payloads loaded into Compare." });
-  }, [navigate, toast]);
+  }, [simulationSteps, navigate, toast]);
 
   const categories = [...new Set(systems.map((s) => s.category))];
+  const hasTransform = simulationSteps.some((s) => (s.id === "step-mw-map" || s.id === "step-3") && s.payload);
+  const isComplete = simulationSteps.length > 0 && simulationSteps.every((s) => s.status === "success");
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
@@ -256,6 +413,39 @@ export default function SimulationPage() {
             </div>
           </div>
 
+          <div className="mt-4 flex items-center gap-6 flex-wrap">
+            <div className="flex items-center gap-2">
+              <ToggleSwitch
+                checked={middlewareEnabled}
+                onCheckedChange={setMiddlewareEnabled}
+                data-testid="switch-middleware"
+              />
+              <label className="text-sm font-medium cursor-pointer" onClick={() => setMiddlewareEnabled(!middlewareEnabled)}>
+                Middleware Interface
+              </label>
+            </div>
+
+            {middlewareEnabled && (
+              <div className="flex items-center gap-2">
+                <Select value={middlewareId} onValueChange={setMiddlewareId}>
+                  <SelectTrigger className="w-52" data-testid="select-middleware">
+                    <SelectValue placeholder="Select middleware..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {middlewares.map((mw) => (
+                      <SelectItem key={mw.id} value={mw.id} data-testid={`middleware-${mw.id}`}>
+                        <span className="flex items-center gap-2">
+                          <MiddlewareBadge middleware={mw} small />
+                          {mw.name}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+
           {senderSystem && (
             <div className="mt-4">
               <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1.5 block">
@@ -285,7 +475,7 @@ export default function SimulationPage() {
           <div className="mt-4 flex items-center gap-2">
             <Button
               onClick={runSimulation}
-              disabled={!senderId || !receiverId || !selectedPayloadId || isRunning}
+              disabled={!senderId || !receiverId || !selectedPayloadId || isRunning || (middlewareEnabled && !middlewareId)}
               data-testid="button-run-simulation"
             >
               {isRunning ? (
@@ -301,11 +491,11 @@ export default function SimulationPage() {
                   <RotateCcw className="w-4 h-4 mr-1.5" />
                   Reset
                 </Button>
-                {simulationSteps.every((s) => s.status === "success") && simulationSteps[0]?.payload && simulationSteps[2]?.payload && (
+                {isComplete && hasTransform && (
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => handleSendToCompare(simulationSteps[0].payload!, simulationSteps[2].payload!)}
+                    onClick={handleSendToCompare}
                     data-testid="button-compare-payloads"
                   >
                     <ArrowLeftRight className="w-4 h-4 mr-1.5" />
@@ -320,26 +510,43 @@ export default function SimulationPage() {
 
       {senderId && receiverId && (
         <div className="border-b px-4 py-3 flex items-center gap-3">
-          <FlowDiagram sender={senderSystem} receiver={receiverSystem} steps={simulationSteps} />
+          <FlowDiagram
+            sender={senderSystem}
+            receiver={receiverSystem}
+            middleware={middlewareEnabled ? middleware : undefined}
+            steps={simulationSteps}
+          />
         </div>
       )}
 
       <ScrollArea className="flex-1">
         <div className="p-4">
-          {simulationSteps.length === 0 && senderId && receiverId && selectedPayloadId ? (
+          {showMappingPanel && fieldMappings.length > 0 && (
+            <MappingValidationPanel
+              mappings={fieldMappings}
+              validations={validationResults}
+              senderSystem={senderSystem!}
+              receiverSystem={receiverSystem!}
+              middleware={middleware!}
+            />
+          )}
+
+          {simulationSteps.length === 0 && senderId && receiverId && selectedPayloadId && (!middlewareEnabled || middlewareId) ? (
             <div className="text-center py-16">
               <Zap className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
               <p className="text-sm text-muted-foreground">Click "Run Simulation" to start the end-to-end flow</p>
             </div>
-          ) : simulationSteps.length === 0 ? (
+          ) : simulationSteps.length === 0 && !showMappingPanel ? (
             <div className="text-center py-16">
               <Send className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
               <p className="text-sm text-muted-foreground">
                 Select sender, receiver, and a payload to simulate an end-to-end message flow
               </p>
             </div>
-          ) : (
-            <div className="space-y-2">
+          ) : null}
+
+          {simulationSteps.length > 0 && (
+            <div className="space-y-2 mt-4">
               {simulationSteps.map((step, idx) => (
                 <StepCard
                   key={step.id}
@@ -370,13 +577,27 @@ function SystemBadge({ system, small }: { system: SystemDefinition; small?: bool
   );
 }
 
+function MiddlewareBadge({ middleware, small }: { middleware: MiddlewareDefinition; small?: boolean }) {
+  return (
+    <span
+      className={`inline-flex items-center justify-center font-bold text-white rounded-md flex-shrink-0 ${middleware.color} ${
+        small ? "w-5 h-5 text-[9px]" : "w-7 h-7 text-[10px]"
+      }`}
+    >
+      {middleware.icon}
+    </span>
+  );
+}
+
 function FlowDiagram({
   sender,
   receiver,
+  middleware,
   steps,
 }: {
   sender?: SystemDefinition;
   receiver?: SystemDefinition;
+  middleware?: MiddlewareDefinition;
   steps: SimulationStep[];
 }) {
   if (!sender || !receiver) return null;
@@ -386,7 +607,6 @@ function FlowDiagram({
   const progress = totalCount > 0 ? (completedCount / totalCount) * 100 : 0;
   const isComplete = completedCount === totalCount && totalCount > 0;
   const isRunning = steps.some((s) => s.status === "running");
-
   return (
     <div className="flex items-center gap-3 w-full" data-testid="flow-diagram">
       <div className="flex items-center gap-2 flex-shrink-0">
@@ -394,20 +614,56 @@ function FlowDiagram({
         <span className="text-sm font-medium hidden sm:inline">{sender.name}</span>
       </div>
 
-      <div className="flex-1 relative h-2 bg-muted rounded-full overflow-hidden">
-        <div
-          className={`absolute left-0 top-0 h-full rounded-full transition-all duration-500 ${
-            isComplete ? "bg-green-500" : isRunning ? "bg-primary" : "bg-muted-foreground/30"
-          }`}
-          style={{ width: `${progress}%` }}
-        />
-        {isRunning && (
+      {middleware ? (() => {
+        const receiveIdx = steps.findIndex((s) => s.id === "step-receive");
+        const leftTotal = receiveIdx > 0 ? receiveIdx : 1;
+        const leftDone = Math.min(completedCount, leftTotal);
+        const leftPct = totalCount > 0 ? (leftDone / leftTotal) * 100 : 0;
+        const rightDone = receiveIdx >= 0 && completedCount > receiveIdx;
+        const hasError = steps.some((s) => s.status === "error");
+
+        return (
+          <>
+            <div className="flex-1 relative h-2 bg-muted rounded-full overflow-hidden">
+              <div
+                className={`absolute left-0 top-0 h-full rounded-full transition-all duration-500 ${
+                  hasError ? "bg-destructive" : leftDone >= leftTotal && leftTotal > 0 ? "bg-green-500" : isRunning ? "bg-primary" : "bg-muted-foreground/30"
+                }`}
+                style={{ width: `${leftPct}%` }}
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-shrink-0 px-2 py-1 rounded-md border bg-muted/40" data-testid="flow-middleware-badge">
+              <MiddlewareBadge middleware={middleware} small />
+              <span className="text-xs font-medium hidden sm:inline">{middleware.name}</span>
+            </div>
+
+            <div className="flex-1 relative h-2 bg-muted rounded-full overflow-hidden">
+              <div
+                className={`absolute left-0 top-0 h-full rounded-full transition-all duration-500 ${
+                  isComplete ? "bg-green-500" : rightDone && isRunning ? "bg-primary" : "bg-muted-foreground/30"
+                }`}
+                style={{ width: `${isComplete ? 100 : rightDone ? 50 : 0}%` }}
+              />
+            </div>
+          </>
+        );
+      })() : (
+        <div className="flex-1 relative h-2 bg-muted rounded-full overflow-hidden">
           <div
-            className="absolute top-0 h-full w-4 bg-primary/50 rounded-full animate-pulse"
-            style={{ left: `${Math.max(0, progress - 2)}%` }}
+            className={`absolute left-0 top-0 h-full rounded-full transition-all duration-500 ${
+              isComplete ? "bg-green-500" : isRunning ? "bg-primary" : "bg-muted-foreground/30"
+            }`}
+            style={{ width: `${progress}%` }}
           />
-        )}
-      </div>
+          {isRunning && (
+            <div
+              className="absolute top-0 h-full w-4 bg-primary/50 rounded-full animate-pulse"
+              style={{ left: `${Math.max(0, progress - 2)}%` }}
+            />
+          )}
+        </div>
+      )}
 
       <div className="flex items-center gap-2 flex-shrink-0">
         <span className="text-sm font-medium hidden sm:inline">{receiver.name}</span>
@@ -423,8 +679,109 @@ function FlowDiagram({
   );
 }
 
+function MappingValidationPanel({
+  mappings,
+  validations,
+  senderSystem,
+  receiverSystem,
+  middleware,
+}: {
+  mappings: FieldMapping[];
+  validations: InterfaceValidation[];
+  senderSystem: SystemDefinition;
+  receiverSystem: SystemDefinition;
+  middleware: MiddlewareDefinition;
+}) {
+  const [showAllMappings, setShowAllMappings] = useState(false);
+  const displayMappings = showAllMappings ? mappings : mappings.slice(0, 8);
+  const mapped = mappings.filter((m) => m.status === "mapped").length;
+  const defaulted = mappings.filter((m) => m.status === "default").length;
+
+  return (
+    <div className="space-y-4 mb-4" data-testid="mapping-validation-panel">
+      <Card className="border">
+        <div className="px-4 py-3 border-b bg-muted/20">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-primary" />
+            <span className="text-sm font-semibold">Interface Validation</span>
+            <Badge variant="secondary" className="text-xs ml-auto">
+              {middleware.name}
+            </Badge>
+          </div>
+          <p className="text-xs text-muted-foreground mt-1">
+            {senderSystem.name} ({senderSystem.payloadFormat.toUpperCase()}) → {receiverSystem.name} ({receiverSystem.payloadFormat.toUpperCase()})
+          </p>
+        </div>
+        <div className="p-4 space-y-2">
+          {validations.map((v, idx) => (
+            <div key={idx} className="flex items-start gap-2.5" data-testid={`validation-${idx}`}>
+              {v.status === "pass" && <CheckCircle2 className="w-4 h-4 text-green-500 mt-0.5 flex-shrink-0" />}
+              {v.status === "warn" && <TriangleAlert className="w-4 h-4 text-yellow-500 mt-0.5 flex-shrink-0" />}
+              {v.status === "fail" && <AlertCircle className="w-4 h-4 text-destructive mt-0.5 flex-shrink-0" />}
+              <div className="min-w-0">
+                <span className="text-sm font-medium">{v.label}</span>
+                <p className="text-xs text-muted-foreground">{v.detail}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <Card className="border">
+        <div className="px-4 py-3 border-b bg-muted/20">
+          <div className="flex items-center gap-2">
+            <GitBranch className="w-4 h-4 text-primary" />
+            <span className="text-sm font-semibold">Field Mapping</span>
+            <div className="ml-auto flex items-center gap-2">
+              <Badge variant="secondary" className="text-xs">{mapped} mapped</Badge>
+              <Badge variant="secondary" className="text-xs">{defaulted} default</Badge>
+            </div>
+          </div>
+        </div>
+        <div className="divide-y">
+          <div className="grid grid-cols-[1fr_auto_1fr_1fr] gap-2 px-4 py-2 bg-muted/30 text-xs font-medium text-muted-foreground uppercase tracking-wider">
+            <span>Source Field</span>
+            <span></span>
+            <span>Target Field</span>
+            <span>Transform</span>
+          </div>
+          {displayMappings.map((m, idx) => (
+            <div
+              key={idx}
+              className="grid grid-cols-[1fr_auto_1fr_1fr] gap-2 px-4 py-2 items-center text-sm"
+              data-testid={`mapping-row-${idx}`}
+            >
+              <span className="font-mono text-xs truncate" title={m.sourceField}>{m.sourceField}</span>
+              <ArrowRight className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+              <span className="font-mono text-xs truncate" title={m.targetField}>{m.targetField}</span>
+              <div className="flex items-center gap-1.5">
+                <span className={`inline-block w-2 h-2 rounded-full flex-shrink-0 ${
+                  m.status === "mapped" ? "bg-green-500" : m.status === "default" ? "bg-yellow-500" : "bg-red-500"
+                }`} />
+                <span className="text-xs text-muted-foreground truncate">{m.transformation}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+        {mappings.length > 8 && (
+          <div className="px-4 py-2 border-t">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowAllMappings(!showAllMappings)}
+              data-testid="button-toggle-all-mappings"
+            >
+              {showAllMappings ? "Show less" : `Show all ${mappings.length} mappings`}
+            </Button>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
 interface StepCardProps {
-  step: SimulationStep;
+  step: SimulationStep & { stepType?: string };
   stepNumber: number;
   expanded: boolean;
   onToggle: () => void;
@@ -460,6 +817,9 @@ function StepCard({ step, stepNumber, expanded, onToggle, onCopy }: StepCardProp
         <div className="flex items-center gap-3 min-w-0">
           <span className="text-xs font-mono text-muted-foreground w-6 text-center flex-shrink-0">{stepNumber}</span>
           {statusIcon[step.status]}
+          {step.stepType === "middleware" && (
+            <Badge variant="outline" className="text-[10px] px-1.5 py-0 flex-shrink-0">MW</Badge>
+          )}
           <div className="min-w-0">
             <span className="text-sm font-medium" data-testid={`text-step-label-${step.id}`}>{step.label}</span>
             <p className="text-xs text-muted-foreground truncate">{step.detail}</p>
