@@ -874,6 +874,19 @@ export interface MiddlewareDefinition {
   description: string;
 }
 
+export interface IntegrationInterface {
+  id: string;
+  name: string;
+  description: string;
+  sourceSystemId: string;
+  targetSystemId: string;
+  sourceFormat: string;
+  targetFormat: string;
+  direction: "outbound" | "inbound" | "bidirectional";
+  messageType: string;
+  protocol: string;
+}
+
 export interface FieldMapping {
   sourceField: string;
   targetField: string;
@@ -898,6 +911,46 @@ export const middlewares: MiddlewareDefinition[] = [
 
 export function getMiddlewareById(id: string): MiddlewareDefinition | undefined {
   return middlewares.find((m) => m.id === id);
+}
+
+export const integrationInterfaces: IntegrationInterface[] = [
+  { id: "sap-sf-account", name: "SAP Customer → SF Account", description: "Customer master sync from SAP to Salesforce", sourceSystemId: "sap-erp", targetSystemId: "salesforce", sourceFormat: "IDoc (DEBMAS)", targetFormat: "REST API (Account)", direction: "outbound", messageType: "DEBMAS07", protocol: "IDoc → REST" },
+  { id: "sap-sf-order", name: "SF Order → SAP Sales Order", description: "Sales order replication from Salesforce to SAP", sourceSystemId: "salesforce", targetSystemId: "sap-erp", sourceFormat: "REST API (Order)", targetFormat: "IDoc (ORDERS01)", direction: "outbound", messageType: "ORDERS01", protocol: "REST → IDoc" },
+  { id: "sap-sf-product", name: "SAP Material → SF Product", description: "Material/product master sync to Salesforce", sourceSystemId: "sap-erp", targetSystemId: "salesforce", sourceFormat: "IDoc (MATMAS)", targetFormat: "REST API (Product2)", direction: "outbound", messageType: "MATMAS05", protocol: "IDoc → REST" },
+  { id: "sap-sf-invoice", name: "SAP Invoice → SF Opportunity", description: "Invoice to opportunity amount update", sourceSystemId: "sap-erp", targetSystemId: "salesforce", sourceFormat: "IDoc (INVOIC)", targetFormat: "REST API (Opportunity)", direction: "outbound", messageType: "INVOIC02", protocol: "IDoc → REST" },
+
+  { id: "sap-oracle-po", name: "SAP PO → Oracle PO", description: "Purchase order sync between ERP systems", sourceSystemId: "sap-erp", targetSystemId: "oracle-ebs", sourceFormat: "IDoc (ORDERS)", targetFormat: "XML Gateway (PO)", direction: "outbound", messageType: "ORDERS01", protocol: "IDoc → XML GW" },
+  { id: "oracle-sap-invoice", name: "Oracle Invoice → SAP Invoice", description: "AP Invoice sync from Oracle to SAP", sourceSystemId: "oracle-ebs", targetSystemId: "sap-erp", sourceFormat: "XML Gateway (Invoice)", targetFormat: "IDoc (INVOIC)", direction: "outbound", messageType: "AP_INVOICE", protocol: "XML GW → IDoc" },
+
+  { id: "sap-wd-employee", name: "SAP HR → Workday Worker", description: "Employee master data sync to Workday", sourceSystemId: "sap-erp", targetSystemId: "workday", sourceFormat: "IDoc (HRMD)", targetFormat: "SOAP/WWS (Worker)", direction: "outbound", messageType: "HRMD_A07", protocol: "IDoc → SOAP" },
+  { id: "wd-sap-hire", name: "Workday Hire → SAP HR", description: "New hire replication to SAP HR", sourceSystemId: "workday", targetSystemId: "sap-erp", sourceFormat: "SOAP/WWS (Hire)", targetFormat: "IDoc (HRMD)", direction: "outbound", messageType: "Hire_Employee", protocol: "SOAP → IDoc" },
+
+  { id: "sf-sn-incident", name: "SF Case → SN Incident", description: "Case to incident sync for support escalation", sourceSystemId: "salesforce", targetSystemId: "servicenow", sourceFormat: "REST API (Case)", targetFormat: "Table API (Incident)", direction: "outbound", messageType: "Case", protocol: "REST → REST" },
+  { id: "sn-sf-case", name: "SN Incident → SF Case", description: "Incident status sync back to Salesforce", sourceSystemId: "servicenow", targetSystemId: "salesforce", sourceFormat: "Table API (Incident)", targetFormat: "REST API (Case)", direction: "outbound", messageType: "incident", protocol: "REST → REST" },
+
+  { id: "sap-kafka-order", name: "SAP Order → Kafka Event", description: "Sales order event publishing to Kafka", sourceSystemId: "sap-erp", targetSystemId: "kafka", sourceFormat: "IDoc (ORDERS)", targetFormat: "JSON (Event)", direction: "outbound", messageType: "order.created", protocol: "IDoc → Kafka" },
+  { id: "kafka-sf-event", name: "Kafka Event → SF Platform Event", description: "Event forwarding from Kafka to Salesforce", sourceSystemId: "kafka", targetSystemId: "salesforce", sourceFormat: "JSON (Event)", targetFormat: "Streaming/CDC (Event)", direction: "outbound", messageType: "order.created", protocol: "Kafka → REST" },
+
+  { id: "sf-rest-api", name: "SF → REST API Sync", description: "Salesforce data sync to custom REST API", sourceSystemId: "salesforce", targetSystemId: "rest-api", sourceFormat: "REST API (sObject)", targetFormat: "JSON (REST)", direction: "outbound", messageType: "Account", protocol: "REST → REST" },
+  { id: "rest-sf-upsert", name: "REST API → SF Upsert", description: "External data upsert into Salesforce", sourceSystemId: "rest-api", targetSystemId: "salesforce", sourceFormat: "JSON (REST)", targetFormat: "REST API (sObject)", direction: "outbound", messageType: "POST /api/sync", protocol: "REST → REST" },
+
+  { id: "sap-db-replicate", name: "SAP → Database Replicate", description: "SAP data replication to staging database", sourceSystemId: "sap-erp", targetSystemId: "database", sourceFormat: "OData (Entity)", targetFormat: "JDBC/SQL (INSERT)", direction: "outbound", messageType: "DB_REPLICATE", protocol: "OData → JDBC" },
+  { id: "db-sap-load", name: "Database → SAP Data Load", description: "Bulk data load from database to SAP", sourceSystemId: "database", targetSystemId: "sap-erp", sourceFormat: "JDBC/SQL (SELECT)", targetFormat: "IDoc (Batch)", direction: "outbound", messageType: "BATCH_LOAD", protocol: "JDBC → IDoc" },
+
+  { id: "oracle-sf-account", name: "Oracle Customer → SF Account", description: "Customer sync from Oracle EBS to Salesforce", sourceSystemId: "oracle-ebs", targetSystemId: "salesforce", sourceFormat: "XML Gateway (Customer)", targetFormat: "REST API (Account)", direction: "outbound", messageType: "AR_CUSTOMER", protocol: "XML GW → REST" },
+  { id: "wd-sn-worker", name: "Workday → ServiceNow User", description: "Worker/user provisioning to ServiceNow", sourceSystemId: "workday", targetSystemId: "servicenow", sourceFormat: "SOAP/WWS (Worker)", targetFormat: "Table API (sys_user)", direction: "outbound", messageType: "Get_Workers", protocol: "SOAP → REST" },
+
+  { id: "sap-sqs-notify", name: "SAP → AWS SQS Notification", description: "SAP event notifications to AWS SQS", sourceSystemId: "sap-erp", targetSystemId: "aws-sqs", sourceFormat: "IDoc (Event)", targetFormat: "SQS Standard (Message)", direction: "outbound", messageType: "EVENT_NOTIFY", protocol: "IDoc → SQS" },
+  { id: "sqs-sap-process", name: "AWS SQS → SAP Processing", description: "Queue message processing in SAP", sourceSystemId: "aws-sqs", targetSystemId: "sap-erp", sourceFormat: "SQS Standard (Message)", targetFormat: "IDoc (PROCESS)", direction: "outbound", messageType: "SQS_PROCESS", protocol: "SQS → IDoc" },
+
+  { id: "sap-soap-ws", name: "SAP → SOAP Service", description: "SAP calling external SOAP web service", sourceSystemId: "sap-erp", targetSystemId: "soap-service", sourceFormat: "Proxy/ABAP (Request)", targetFormat: "SOAP 1.1 (Envelope)", direction: "outbound", messageType: "WS_CALL", protocol: "ABAP Proxy → SOAP" },
+  { id: "soap-sap-response", name: "SOAP Response → SAP", description: "SOAP service response processing in SAP", sourceSystemId: "soap-service", targetSystemId: "sap-erp", sourceFormat: "SOAP 1.1 (Response)", targetFormat: "Proxy/ABAP (Response)", direction: "outbound", messageType: "WS_RESPONSE", protocol: "SOAP → ABAP Proxy" },
+];
+
+export function getInterfacesForSystems(sourceId: string, targetId: string): IntegrationInterface[] {
+  return integrationInterfaces.filter(
+    (iface) => iface.sourceSystemId === sourceId && iface.targetSystemId === targetId
+  );
 }
 
 export function generateFieldMappings(

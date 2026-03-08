@@ -9,6 +9,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Switch as ToggleSwitch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import ConnectionDialog from "@/components/connection-dialog";
+import MiddlewareConnectDialog from "@/components/middleware-connect-dialog";
+import type { MiddlewareConnectionConfig } from "@/components/middleware-connect-dialog";
 import {
   Play,
   RotateCcw,
@@ -27,17 +29,20 @@ import {
   GitBranch,
   TriangleAlert,
   Plug,
+  Network,
 } from "lucide-react";
 import {
   systems,
   middlewares,
   getSystemById,
   getMiddlewareById,
+  getInterfacesForSystems,
   transformPayload,
   generateFieldMappings,
   validateInterface,
   type SystemDefinition,
   type MiddlewareDefinition,
+  type IntegrationInterface,
   type SamplePayload,
   type SimulationStep,
   type FieldMapping,
@@ -61,6 +66,10 @@ export default function SimulationPage() {
   const [connectDialogOpen, setConnectDialogOpen] = useState(false);
   const [connectDialogSystem, setConnectDialogSystem] = useState<"sender" | "receiver">("sender");
   const [customPayload, setCustomPayload] = useState<{ content: string; name: string } | null>(null);
+  const [mwConnectOpen, setMwConnectOpen] = useState(false);
+  const [mwConnectionConfig, setMwConnectionConfig] = useState<MiddlewareConnectionConfig | null>(null);
+  const [selectedInterfaceId, setSelectedInterfaceId] = useState("");
+  const [receiverConnectionName, setReceiverConnectionName] = useState<string | null>(null);
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const cancelRef = useRef(false);
@@ -78,6 +87,10 @@ export default function SimulationPage() {
     ? { id: "custom-payload", name: customPayload.name, description: "Loaded from system", content: customPayload.content, messageType: "Custom" } as SamplePayload
     : senderSystem?.samplePayloads.find((p) => p.id === selectedPayloadId);
   const middleware = middlewareId ? getMiddlewareById(middlewareId) : undefined;
+  const availableInterfaces = senderId && receiverId && middlewareEnabled
+    ? getInterfacesForSystems(senderId, receiverId)
+    : [];
+  const selectedInterface = availableInterfaces.find((i) => i.id === selectedInterfaceId);
 
   const handleOpenConnect = useCallback((which: "sender" | "receiver") => {
     setConnectDialogSystem(which);
@@ -85,9 +98,14 @@ export default function SimulationPage() {
   }, []);
 
   const handleDataLoaded = useCallback((payload: string, connectionName: string) => {
-    setCustomPayload({ content: payload, name: connectionName });
-    setSelectedPayloadId("custom-payload");
-  }, []);
+    if (connectDialogSystem === "sender") {
+      setCustomPayload({ content: payload, name: connectionName });
+      setSelectedPayloadId("custom-payload");
+    } else {
+      setReceiverConnectionName(connectionName);
+      toast({ title: "Receiver connected", description: `Connected to ${connectionName}. Simulation will target this endpoint.` });
+    }
+  }, [connectDialogSystem, toast]);
 
   useEffect(() => {
     cancelRef.current = true;
@@ -104,6 +122,8 @@ export default function SimulationPage() {
 
   useEffect(() => {
     setReceiverFormatId("");
+    setSelectedInterfaceId("");
+    setReceiverConnectionName(null);
   }, [receiverId]);
 
   useEffect(() => {
@@ -125,6 +145,11 @@ export default function SimulationPage() {
     setValidationResults([]);
     setShowMappingPanel(false);
   }, [receiverId, selectedPayloadId, middlewareEnabled, middlewareId]);
+
+  useEffect(() => {
+    setMwConnectionConfig(null);
+    setSelectedInterfaceId("");
+  }, [middlewareId]);
 
   useEffect(() => {
     return () => { cancelRef.current = true; };
@@ -176,7 +201,7 @@ export default function SimulationPage() {
           id: "step-mw-receive",
           label: `${middleware.name}: Receive Message`,
           status: "pending",
-          detail: `${middleware.name} adapter receiving inbound ${senderSystem.payloadFormat.toUpperCase()} from ${senderSystem.name}${senderFormat ? ` (${senderFormat.name})` : ""}`,
+          detail: `${middleware.name}${mwConnectionConfig ? ` [${mwConnectionConfig.name}]` : ""} adapter receiving inbound ${senderSystem.payloadFormat.toUpperCase()} from ${senderSystem.name}${senderFormat ? ` (${senderFormat.name})` : ""}${selectedInterface ? ` — Interface: ${selectedInterface.name}` : ""}`,
           stepType: "middleware",
         },
         {
@@ -223,7 +248,7 @@ export default function SimulationPage() {
         id: "step-receive",
         label: `${receiverSystem.name}: Receive & Process`,
         status: "pending",
-        detail: `${receiverSystem.name} processing inbound ${receiverSystem.payloadFormat.toUpperCase()} message${receiverFormat ? ` via ${receiverFormat.name} (${receiverFormat.protocol})` : ""}`,
+        detail: `${receiverSystem.name}${receiverConnectionName ? ` [${receiverConnectionName}]` : ""} processing inbound ${receiverSystem.payloadFormat.toUpperCase()} message${receiverFormat ? ` via ${receiverFormat.name} (${receiverFormat.protocol})` : ""}`,
       },
       {
         id: "step-ack",
@@ -260,7 +285,7 @@ export default function SimulationPage() {
           const icon = v.status === "pass" ? "PASS" : v.status === "warn" ? "WARN" : "FAIL";
           return `[${icon}] ${v.label}: ${v.detail}`;
         }).join("\n");
-        steps[i].payload = `Interface Validation Report\n${"=".repeat(40)}\nMiddleware: ${middleware!.name}\nSource: ${senderSystem.name} (${senderSystem.payloadFormat.toUpperCase()})\nTarget: ${receiverSystem.name} (${receiverSystem.payloadFormat.toUpperCase()})\nResult: ${overallStatus}\n${"=".repeat(40)}\n\n${valSummary}`;
+        steps[i].payload = `Interface Validation Report\n${"=".repeat(40)}\nMiddleware: ${middleware!.name}${mwConnectionConfig ? ` (${mwConnectionConfig.name})` : ""}${mwConnectionConfig?.environment ? `\nEnvironment: ${mwConnectionConfig.environment}` : ""}${selectedInterface ? `\nInterface: ${selectedInterface.name}\nProtocol: ${selectedInterface.protocol}` : ""}\nSource: ${senderSystem.name} (${senderSystem.payloadFormat.toUpperCase()})\nTarget: ${receiverSystem.name} (${receiverSystem.payloadFormat.toUpperCase()})\nResult: ${overallStatus}\n${"=".repeat(40)}\n\n${valSummary}`;
 
         if (hasFail) {
           steps[i].status = "error";
@@ -305,7 +330,7 @@ export default function SimulationPage() {
             middleware: middleware!.name,
             sourceSystem: senderSystem.name,
             targetSystem: receiverSystem.name,
-            targetEndpoint: `${receiverSystem.id}.adapter.endpoint`,
+            targetEndpoint: receiverConnectionName ? `${receiverConnectionName} (live)` : `${receiverSystem.id}.adapter.endpoint`,
             protocol: receiverFormat ? receiverFormat.protocol : (receiverSystem.payloadFormat === "xml" ? "SOAP/HTTP" : "REST/HTTPS"),
             sourceDataFormat: senderFormat?.name || "Default",
             targetDataFormat: receiverFormat?.name || "Default",
@@ -348,7 +373,7 @@ export default function SimulationPage() {
     if (!cancelRef.current) {
       toast({ title: "Simulation complete", description: `Message delivered from ${senderSystem.name} to ${receiverSystem.name}${middlewareEnabled && middleware ? ` via ${middleware.name}` : ""}.` });
     }
-  }, [senderSystem, receiverSystem, selectedPayload, senderFormat, receiverFormat, middlewareEnabled, middleware, fieldMappings, validationResults, toast]);
+  }, [senderSystem, receiverSystem, selectedPayload, senderFormat, receiverFormat, middlewareEnabled, middleware, selectedInterface, mwConnectionConfig, receiverConnectionName, fieldMappings, validationResults, toast]);
 
   const handleReset = useCallback(() => {
     cancelRef.current = true;
@@ -493,6 +518,18 @@ export default function SimulationPage() {
                 {receiverFormat && (
                   <p className="text-[11px] text-muted-foreground mt-1">{receiverFormat.description}</p>
                 )}
+                {receiverSystem && (
+                  <Button
+                    variant={receiverConnectionName ? "default" : "outline"}
+                    size="sm"
+                    className="mt-1.5 w-full"
+                    onClick={() => handleOpenConnect("receiver")}
+                    data-testid="button-connect-receiver"
+                  >
+                    <Plug className="w-4 h-4 mr-1.5" />
+                    {receiverConnectionName || `Connect to ${receiverSystem.name}`}
+                  </Button>
+                )}
               </div>
             </div>
           </div>
@@ -526,9 +563,67 @@ export default function SimulationPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                {middleware && (
+                  <Button
+                    variant={mwConnectionConfig ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => setMwConnectOpen(true)}
+                    data-testid="button-connect-middleware"
+                  >
+                    <Plug className="w-4 h-4 mr-1.5" />
+                    {mwConnectionConfig ? mwConnectionConfig.name : "Connect"}
+                  </Button>
+                )}
               </div>
             )}
           </div>
+
+          {middlewareEnabled && middleware && availableInterfaces.length > 0 && (
+            <div className="mt-3">
+              <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1.5 block">
+                Integration Interface
+              </label>
+              <div className="flex items-center gap-2 flex-wrap">
+                <Select value={selectedInterfaceId} onValueChange={setSelectedInterfaceId}>
+                  <SelectTrigger className="w-80" data-testid="select-interface">
+                    <SelectValue placeholder="Select interface to test..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableInterfaces.map((iface) => (
+                      <SelectItem key={iface.id} value={iface.id} data-testid={`interface-${iface.id}`}>
+                        <span className="flex flex-col">
+                          <span className="font-medium">{iface.name}</span>
+                          <span className="text-xs text-muted-foreground">{iface.protocol}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {mwConnectionConfig && (
+                  <Badge variant="secondary" className="text-xs">
+                    <Plug className="w-3 h-3 mr-1" />
+                    {mwConnectionConfig.name}
+                    {mwConnectionConfig.environment ? ` (${mwConnectionConfig.environment})` : ""}
+                  </Badge>
+                )}
+              </div>
+              {selectedInterface && (
+                <div className="mt-1.5 flex items-start gap-4 text-[11px] text-muted-foreground">
+                  <span>{selectedInterface.description}</span>
+                  <Badge variant="outline" className="text-[10px] flex-shrink-0">
+                    {selectedInterface.sourceFormat} → {selectedInterface.targetFormat}
+                  </Badge>
+                </div>
+              )}
+            </div>
+          )}
+
+          {middlewareEnabled && middleware && senderId && receiverId && availableInterfaces.length === 0 && (
+            <div className="mt-3 text-xs text-muted-foreground italic flex items-center gap-1.5">
+              <Network className="w-3.5 h-3.5" />
+              No predefined interfaces for {senderSystem?.name} → {receiverSystem?.name}. Simulation will use generic mapping.
+            </div>
+          )}
 
           {senderSystem && (
             <div className="mt-4">
@@ -670,6 +765,15 @@ export default function SimulationPage() {
           onOpenChange={setConnectDialogOpen}
           system={(connectDialogSystem === "sender" ? senderSystem : receiverSystem)!}
           onDataLoaded={handleDataLoaded}
+        />
+      )}
+
+      {middleware && (
+        <MiddlewareConnectDialog
+          open={mwConnectOpen}
+          onOpenChange={setMwConnectOpen}
+          middleware={middleware}
+          onConnected={setMwConnectionConfig}
         />
       )}
     </div>

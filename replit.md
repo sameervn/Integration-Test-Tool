@@ -46,7 +46,7 @@ A client-side payload comparison and developer tooling app.
 - Expand each step to inspect payload with line numbers
 - Copy payload from any step
 - "Compare Payloads" sends source + transformed payload to Compare page
-- **Connect to Client Systems**: "Load from System" button opens a connection dialog
+- **Connect to Client Systems**: "Load from System" (sender) and "Connect to {System}" (receiver) buttons open connection dialogs
   - Configure endpoint URL, HTTP method, authentication (None/Bearer/Basic/API Key), custom headers, request body
   - Test connectivity before loading data
   - Load live data from external systems via backend proxy (avoids CORS)
@@ -72,6 +72,7 @@ A client-side payload comparison and developer tooling app.
 - `client/src/lib/schema-parser.ts` - XSD/WSDL parsing and test case generation
 - `client/src/lib/systems-data.ts` - System definitions, sample payloads, and transformation logic
 - `client/src/components/connection-dialog.tsx` - Connection config dialog for loading live system data
+- `client/src/components/middleware-connect-dialog.tsx` - Middleware connection config dialog (MuleSoft, SAP CPI, etc.)
 - `server/routes.ts` - Backend API with proxy endpoints for external system connectivity
 - `client/src/App.tsx` - Router setup
 
