@@ -1,3 +1,10 @@
+export interface DataFormat {
+  id: string;
+  name: string;
+  description: string;
+  protocol: string;
+}
+
 export interface SystemDefinition {
   id: string;
   name: string;
@@ -6,6 +13,7 @@ export interface SystemDefinition {
   color: string;
   description: string;
   payloadFormat: "xml" | "json" | "csv" | "text";
+  dataFormats: DataFormat[];
   samplePayloads: SamplePayload[];
 }
 
@@ -15,6 +23,7 @@ export interface SamplePayload {
   description: string;
   content: string;
   messageType: string;
+  dataFormatId?: string;
 }
 
 export interface SimulationStep {
@@ -36,12 +45,20 @@ export const systems: SystemDefinition[] = [
     color: "bg-blue-600",
     description: "SAP ERP system using IDoc and BAPI interfaces",
     payloadFormat: "xml",
+    dataFormats: [
+      { id: "sap-idoc", name: "IDoc", description: "Intermediate Document for EDI/ALE", protocol: "ALE/RFC" },
+      { id: "sap-bapi", name: "BAPI/RFC", description: "Business API via Remote Function Call", protocol: "RFC/SOAP" },
+      { id: "sap-odata", name: "OData", description: "SAP Gateway OData REST services", protocol: "REST/HTTP" },
+      { id: "sap-proxy", name: "Proxy/ABAP", description: "ABAP Proxy for PI/PO messaging", protocol: "XI/SOAP" },
+      { id: "sap-rest", name: "REST API", description: "SAP S/4HANA REST/JSON APIs", protocol: "REST/HTTPS" },
+    ],
     samplePayloads: [
       {
         id: "sap-orders01",
         name: "Sales Order (ORDERS01)",
         description: "IDoc for sales order creation",
         messageType: "ORDERS01",
+        dataFormatId: "sap-idoc",
         content: `<?xml version="1.0" encoding="UTF-8"?>
 <ORDERS01>
   <IDOC BEGIN="1">
@@ -82,6 +99,7 @@ export const systems: SystemDefinition[] = [
         name: "Material Master (MATMAS05)",
         description: "IDoc for material master distribution",
         messageType: "MATMAS05",
+        dataFormatId: "sap-idoc",
         content: `<?xml version="1.0" encoding="UTF-8"?>
 <MATMAS05>
   <IDOC BEGIN="1">
@@ -116,6 +134,7 @@ export const systems: SystemDefinition[] = [
         name: "Invoice (INVOIC02)",
         description: "IDoc for invoice processing",
         messageType: "INVOIC02",
+        dataFormatId: "sap-idoc",
         content: `<?xml version="1.0" encoding="UTF-8"?>
 <INVOIC02>
   <IDOC BEGIN="1">
@@ -149,12 +168,20 @@ export const systems: SystemDefinition[] = [
     color: "bg-sky-500",
     description: "Salesforce CRM platform via REST/SOAP API",
     payloadFormat: "json",
+    dataFormats: [
+      { id: "sf-rest", name: "REST API", description: "Salesforce REST API (sObject)", protocol: "REST/HTTPS" },
+      { id: "sf-soap", name: "SOAP API", description: "Salesforce Enterprise/Partner SOAP API", protocol: "SOAP/HTTPS" },
+      { id: "sf-bulk", name: "Bulk API", description: "Salesforce Bulk API 2.0 for large data loads", protocol: "REST/HTTPS" },
+      { id: "sf-streaming", name: "Streaming/CDC", description: "Change Data Capture & Platform Events", protocol: "CometD/HTTPS" },
+      { id: "sf-composite", name: "Composite", description: "Composite API for multi-step operations", protocol: "REST/HTTPS" },
+    ],
     samplePayloads: [
       {
         id: "sf-account",
         name: "Account",
         description: "Salesforce Account object",
         messageType: "Account",
+        dataFormatId: "sf-rest",
         content: `{
   "attributes": {
     "type": "Account",
@@ -180,6 +207,7 @@ export const systems: SystemDefinition[] = [
         name: "Opportunity",
         description: "Salesforce Opportunity object",
         messageType: "Opportunity",
+        dataFormatId: "sf-rest",
         content: `{
   "attributes": {
     "type": "Opportunity",
@@ -202,6 +230,7 @@ export const systems: SystemDefinition[] = [
         name: "Contact",
         description: "Salesforce Contact object",
         messageType: "Contact",
+        dataFormatId: "sf-rest",
         content: `{
   "attributes": {
     "type": "Contact",
@@ -230,12 +259,20 @@ export const systems: SystemDefinition[] = [
     color: "bg-red-600",
     description: "Oracle E-Business Suite with XML Gateway",
     payloadFormat: "xml",
+    dataFormats: [
+      { id: "oracle-xml-gw", name: "XML Gateway", description: "Oracle XML Gateway messages", protocol: "HTTP/SOAP" },
+      { id: "oracle-oic", name: "OIC/SOA", description: "Oracle Integration Cloud / SOA Composite", protocol: "REST/SOAP" },
+      { id: "oracle-rest", name: "REST API", description: "Oracle REST Data Services (ORDS)", protocol: "REST/HTTPS" },
+      { id: "oracle-fbdi", name: "FBDI", description: "File-Based Data Import", protocol: "CSV/REST" },
+      { id: "oracle-bip", name: "BI Publisher", description: "Oracle BI Publisher report output", protocol: "SOAP/HTTPS" },
+    ],
     samplePayloads: [
       {
         id: "oracle-po",
         name: "Purchase Order",
         description: "Oracle EBS Purchase Order XML",
         messageType: "PROCESS_PO",
+        dataFormatId: "oracle-xml-gw",
         content: `<?xml version="1.0" encoding="UTF-8"?>
 <PROCESS_PO_007>
   <HEADER_ID>10001</HEADER_ID>
@@ -272,6 +309,7 @@ export const systems: SystemDefinition[] = [
         name: "AP Invoice",
         description: "Oracle EBS Accounts Payable Invoice",
         messageType: "AP_INVOICE",
+        dataFormatId: "oracle-xml-gw",
         content: `<?xml version="1.0" encoding="UTF-8"?>
 <AP_INVOICE_INTERFACE>
   <INVOICE_NUM>INV-2025-0042</INVOICE_NUM>
@@ -307,12 +345,20 @@ export const systems: SystemDefinition[] = [
     color: "bg-orange-500",
     description: "Workday HCM and Finance platform",
     payloadFormat: "xml",
+    dataFormats: [
+      { id: "wd-soap", name: "SOAP/WWS", description: "Workday Web Services (SOAP)", protocol: "SOAP/HTTPS" },
+      { id: "wd-rest", name: "REST API", description: "Workday REST API", protocol: "REST/HTTPS" },
+      { id: "wd-raas", name: "RaaS", description: "Report as a Service (JSON/CSV/XML)", protocol: "REST/HTTPS" },
+      { id: "wd-eis", name: "EIB", description: "Enterprise Interface Builder (file-based)", protocol: "CSV/SFTP" },
+      { id: "wd-studio", name: "Studio", description: "Workday Studio integrations", protocol: "SOAP/HTTPS" },
+    ],
     samplePayloads: [
       {
         id: "wd-worker",
         name: "Worker",
         description: "Workday Worker SOAP request",
         messageType: "Get_Workers",
+        dataFormatId: "wd-soap",
         content: `<?xml version="1.0" encoding="UTF-8"?>
 <env:Envelope xmlns:env="http://schemas.xmlsoap.org/soap/envelope/">
   <env:Body>
@@ -340,6 +386,7 @@ export const systems: SystemDefinition[] = [
         name: "Hire Employee",
         description: "Workday Hire Employee event",
         messageType: "Hire_Employee",
+        dataFormatId: "wd-soap",
         content: `<?xml version="1.0" encoding="UTF-8"?>
 <env:Envelope xmlns:env="http://schemas.xmlsoap.org/soap/envelope/">
   <env:Body>
@@ -394,12 +441,20 @@ export const systems: SystemDefinition[] = [
     color: "bg-green-600",
     description: "ServiceNow IT Service Management platform",
     payloadFormat: "json",
+    dataFormats: [
+      { id: "sn-table", name: "Table API", description: "ServiceNow Table API (REST)", protocol: "REST/HTTPS" },
+      { id: "sn-scripted", name: "Scripted REST", description: "Custom Scripted REST APIs", protocol: "REST/HTTPS" },
+      { id: "sn-import", name: "Import Set", description: "Import Set / Transform Map API", protocol: "REST/HTTPS" },
+      { id: "sn-soap", name: "SOAP/WSDL", description: "ServiceNow Direct SOAP web services", protocol: "SOAP/HTTPS" },
+      { id: "sn-flow", name: "Flow Designer", description: "Integration Hub / Flow Designer actions", protocol: "REST/HTTPS" },
+    ],
     samplePayloads: [
       {
         id: "sn-incident",
         name: "Incident",
         description: "ServiceNow Incident record",
         messageType: "incident",
+        dataFormatId: "sn-table",
         content: `{
   "short_description": "Unable to access email application",
   "description": "User reports email client shows connection error since 9:00 AM. Multiple users in Building A affected. VPN connected, other apps working fine.",
@@ -420,6 +475,7 @@ export const systems: SystemDefinition[] = [
       },
       {
         id: "sn-change",
+        dataFormatId: "sn-table",
         name: "Change Request",
         description: "ServiceNow Change Request record",
         messageType: "change_request",
@@ -451,12 +507,20 @@ export const systems: SystemDefinition[] = [
     color: "bg-violet-600",
     description: "Generic REST API endpoint",
     payloadFormat: "json",
+    dataFormats: [
+      { id: "rest-json", name: "JSON", description: "Standard JSON REST payload", protocol: "REST/HTTPS" },
+      { id: "rest-graphql", name: "GraphQL", description: "GraphQL query/mutation", protocol: "GraphQL/HTTPS" },
+      { id: "rest-xml", name: "XML/REST", description: "XML over REST endpoint", protocol: "REST/HTTPS" },
+      { id: "rest-form", name: "Form Data", description: "URL-encoded or multipart form data", protocol: "REST/HTTPS" },
+      { id: "rest-jsonapi", name: "JSON:API", description: "JSON:API specification format", protocol: "REST/HTTPS" },
+    ],
     samplePayloads: [
       {
         id: "rest-order",
         name: "Create Order",
         description: "REST API order creation payload",
         messageType: "POST /api/orders",
+        dataFormatId: "rest-json",
         content: `{
   "orderId": "ORD-2025-00142",
   "customerId": "CUST-001",
@@ -493,6 +557,7 @@ export const systems: SystemDefinition[] = [
       },
       {
         id: "rest-customer",
+        dataFormatId: "rest-json",
         name: "Customer Profile",
         description: "REST API customer profile payload",
         messageType: "POST /api/customers",
@@ -531,12 +596,19 @@ export const systems: SystemDefinition[] = [
     color: "bg-amber-600",
     description: "Generic SOAP Web Service",
     payloadFormat: "xml",
+    dataFormats: [
+      { id: "soap-11", name: "SOAP 1.1", description: "SOAP 1.1 envelope", protocol: "SOAP/HTTP" },
+      { id: "soap-12", name: "SOAP 1.2", description: "SOAP 1.2 envelope", protocol: "SOAP/HTTP" },
+      { id: "soap-mtom", name: "MTOM", description: "SOAP with MTOM binary attachments", protocol: "SOAP/HTTP" },
+      { id: "soap-wsse", name: "WS-Security", description: "SOAP with WS-Security headers", protocol: "SOAP/HTTPS" },
+    ],
     samplePayloads: [
       {
         id: "soap-order",
         name: "Submit Order",
         description: "SOAP order submission request",
         messageType: "SubmitOrder",
+        dataFormatId: "soap-11",
         content: `<?xml version="1.0" encoding="UTF-8"?>
 <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ord="http://example.com/orders">
   <soap:Header>
@@ -567,6 +639,7 @@ export const systems: SystemDefinition[] = [
       },
       {
         id: "soap-status",
+        dataFormatId: "soap-11",
         name: "Order Status Response",
         description: "SOAP order status inquiry response",
         messageType: "GetOrderStatus",
@@ -602,12 +675,19 @@ export const systems: SystemDefinition[] = [
     color: "bg-neutral-700 dark:bg-neutral-500",
     description: "Apache Kafka event streaming platform",
     payloadFormat: "json",
+    dataFormats: [
+      { id: "kafka-json", name: "JSON", description: "Standard JSON event payload", protocol: "Kafka/TCP" },
+      { id: "kafka-avro", name: "Avro", description: "Apache Avro serialized with Schema Registry", protocol: "Kafka/TCP" },
+      { id: "kafka-protobuf", name: "Protobuf", description: "Protocol Buffers serialized events", protocol: "Kafka/TCP" },
+      { id: "kafka-cloudevents", name: "CloudEvents", description: "CNCF CloudEvents specification", protocol: "Kafka/TCP" },
+    ],
     samplePayloads: [
       {
         id: "kafka-order-event",
         name: "Order Created Event",
         description: "Kafka event for order creation",
         messageType: "order.created",
+        dataFormatId: "kafka-json",
         content: `{
   "eventId": "evt-a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "eventType": "order.created",
@@ -631,6 +711,7 @@ export const systems: SystemDefinition[] = [
       },
       {
         id: "kafka-user-event",
+        dataFormatId: "kafka-json",
         name: "User Updated Event",
         description: "Kafka event for user profile update",
         messageType: "user.updated",
@@ -669,12 +750,20 @@ export const systems: SystemDefinition[] = [
     color: "bg-yellow-600",
     description: "Amazon Web Services messaging (SQS/SNS)",
     payloadFormat: "json",
+    dataFormats: [
+      { id: "aws-sqs-std", name: "SQS Standard", description: "Standard SQS queue message", protocol: "HTTPS/API" },
+      { id: "aws-sqs-fifo", name: "SQS FIFO", description: "FIFO queue with deduplication", protocol: "HTTPS/API" },
+      { id: "aws-sns", name: "SNS Notification", description: "SNS topic notification", protocol: "HTTPS/API" },
+      { id: "aws-eventbridge", name: "EventBridge", description: "Amazon EventBridge event", protocol: "HTTPS/API" },
+      { id: "aws-lambda", name: "Lambda Event", description: "AWS Lambda invocation event", protocol: "HTTPS/API" },
+    ],
     samplePayloads: [
       {
         id: "aws-sqs-msg",
         name: "SQS Message",
         description: "AWS SQS queue message",
         messageType: "SQS",
+        dataFormatId: "aws-sqs-std",
         content: `{
   "MessageId": "msg-a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "ReceiptHandle": "AQEBwJnKyrHigUMZj6rYigCg...",
@@ -713,12 +802,20 @@ export const systems: SystemDefinition[] = [
     color: "bg-emerald-600",
     description: "Relational database (SQL-based payload)",
     payloadFormat: "json",
+    dataFormats: [
+      { id: "db-jdbc", name: "JDBC/SQL", description: "JDBC SQL query/DML payload", protocol: "JDBC/TCP" },
+      { id: "db-stored-proc", name: "Stored Procedure", description: "Stored procedure call payload", protocol: "JDBC/TCP" },
+      { id: "db-cdc", name: "CDC", description: "Change Data Capture event", protocol: "CDC/TCP" },
+      { id: "db-json", name: "JSON Document", description: "Document store JSON payload", protocol: "REST/HTTPS" },
+      { id: "db-bulk", name: "Bulk Load", description: "Bulk data load (CSV/flat file)", protocol: "JDBC/FILE" },
+    ],
     samplePayloads: [
       {
         id: "db-insert",
         name: "Insert Record",
         description: "Database insert operation payload",
         messageType: "INSERT",
+        dataFormatId: "db-jdbc",
         content: `{
   "operation": "INSERT",
   "table": "orders",
@@ -737,6 +834,7 @@ export const systems: SystemDefinition[] = [
       },
       {
         id: "db-batch",
+        dataFormatId: "db-jdbc",
         name: "Batch Upsert",
         description: "Database batch upsert operation",
         messageType: "BATCH_UPSERT",

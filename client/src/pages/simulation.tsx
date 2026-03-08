@@ -47,6 +47,8 @@ import {
 export default function SimulationPage() {
   const [senderId, setSenderId] = useState("");
   const [receiverId, setReceiverId] = useState("");
+  const [senderFormatId, setSenderFormatId] = useState("");
+  const [receiverFormatId, setReceiverFormatId] = useState("");
   const [selectedPayloadId, setSelectedPayloadId] = useState("");
   const [middlewareEnabled, setMiddlewareEnabled] = useState(false);
   const [middlewareId, setMiddlewareId] = useState("");
@@ -65,6 +67,13 @@ export default function SimulationPage() {
 
   const senderSystem = senderId ? getSystemById(senderId) : undefined;
   const receiverSystem = receiverId ? getSystemById(receiverId) : undefined;
+  const senderFormat = senderSystem?.dataFormats.find((f) => f.id === senderFormatId);
+  const receiverFormat = receiverSystem?.dataFormats.find((f) => f.id === receiverFormatId);
+  const filteredPayloads = senderSystem
+    ? senderFormatId
+      ? senderSystem.samplePayloads.filter((p) => p.dataFormatId === senderFormatId)
+      : senderSystem.samplePayloads
+    : [];
   const selectedPayload = selectedPayloadId === "custom-payload" && customPayload
     ? { id: "custom-payload", name: customPayload.name, description: "Loaded from system", content: customPayload.content, messageType: "Custom" } as SamplePayload
     : senderSystem?.samplePayloads.find((p) => p.id === selectedPayloadId);
@@ -83,6 +92,7 @@ export default function SimulationPage() {
   useEffect(() => {
     cancelRef.current = true;
     setIsRunning(false);
+    setSenderFormatId("");
     setSelectedPayloadId("");
     setCustomPayload(null);
     setSimulationSteps([]);
@@ -91,6 +101,20 @@ export default function SimulationPage() {
     setValidationResults([]);
     setShowMappingPanel(false);
   }, [senderId]);
+
+  useEffect(() => {
+    setReceiverFormatId("");
+  }, [receiverId]);
+
+  useEffect(() => {
+    setSelectedPayloadId("");
+    setCustomPayload(null);
+    setSimulationSteps([]);
+    setExpandedStep(null);
+    setFieldMappings([]);
+    setValidationResults([]);
+    setShowMappingPanel(false);
+  }, [senderFormatId]);
 
   useEffect(() => {
     cancelRef.current = true;
@@ -135,14 +159,14 @@ export default function SimulationPage() {
         id: "step-1",
         label: `${senderSystem.name}: Prepare Outbound Message`,
         status: "pending",
-        detail: `Serializing ${selectedPayload.messageType} payload from ${senderSystem.name}`,
+        detail: `Serializing ${selectedPayload.messageType} payload from ${senderSystem.name}${senderFormat ? ` via ${senderFormat.name} (${senderFormat.protocol})` : ""}`,
         payload: selectedPayload.content,
       },
       {
         id: "step-2",
         label: "Message Validation",
         status: "pending",
-        detail: `Validating ${senderSystem.payloadFormat.toUpperCase()} structure and required fields`,
+        detail: `Validating ${senderSystem.payloadFormat.toUpperCase()} structure and required fields${senderFormat ? ` for ${senderFormat.name} format` : ""}`,
       },
     ];
 
@@ -152,7 +176,7 @@ export default function SimulationPage() {
           id: "step-mw-receive",
           label: `${middleware.name}: Receive Message`,
           status: "pending",
-          detail: `${middleware.name} adapter receiving inbound ${senderSystem.payloadFormat.toUpperCase()} from ${senderSystem.name}`,
+          detail: `${middleware.name} adapter receiving inbound ${senderSystem.payloadFormat.toUpperCase()} from ${senderSystem.name}${senderFormat ? ` (${senderFormat.name})` : ""}`,
           stepType: "middleware",
         },
         {
@@ -173,7 +197,7 @@ export default function SimulationPage() {
           id: "step-mw-route",
           label: `${middleware.name}: Route to Target`,
           status: "pending",
-          detail: `Routing transformed message to ${receiverSystem.name} via ${middleware.name}`,
+          detail: `Routing transformed message to ${receiverSystem.name}${receiverFormat ? ` (${receiverFormat.name})` : ""} via ${middleware.name}`,
           stepType: "middleware",
         }
       );
@@ -183,13 +207,13 @@ export default function SimulationPage() {
           id: "step-3",
           label: "Payload Transformation",
           status: "pending",
-          detail: `Converting from ${senderSystem.payloadFormat.toUpperCase()} (${senderSystem.name}) to ${receiverSystem.payloadFormat.toUpperCase()} (${receiverSystem.name})`,
+          detail: `Converting from ${senderSystem.payloadFormat.toUpperCase()}${senderFormat ? ` [${senderFormat.name}]` : ""} (${senderSystem.name}) to ${receiverSystem.payloadFormat.toUpperCase()}${receiverFormat ? ` [${receiverFormat.name}]` : ""} (${receiverSystem.name})`,
         },
         {
           id: "step-4",
           label: "Message Routing",
           status: "pending",
-          detail: `Routing message to ${receiverSystem.name} endpoint`,
+          detail: `Routing message to ${receiverSystem.name} endpoint${receiverFormat ? ` via ${receiverFormat.name} (${receiverFormat.protocol})` : ""}`,
         }
       );
     }
@@ -199,7 +223,7 @@ export default function SimulationPage() {
         id: "step-receive",
         label: `${receiverSystem.name}: Receive & Process`,
         status: "pending",
-        detail: `${receiverSystem.name} processing inbound ${receiverSystem.payloadFormat.toUpperCase()} message`,
+        detail: `${receiverSystem.name} processing inbound ${receiverSystem.payloadFormat.toUpperCase()} message${receiverFormat ? ` via ${receiverFormat.name} (${receiverFormat.protocol})` : ""}`,
       },
       {
         id: "step-ack",
@@ -282,7 +306,9 @@ export default function SimulationPage() {
             sourceSystem: senderSystem.name,
             targetSystem: receiverSystem.name,
             targetEndpoint: `${receiverSystem.id}.adapter.endpoint`,
-            protocol: receiverSystem.payloadFormat === "xml" ? "SOAP/HTTP" : "REST/HTTPS",
+            protocol: receiverFormat ? receiverFormat.protocol : (receiverSystem.payloadFormat === "xml" ? "SOAP/HTTP" : "REST/HTTPS"),
+            sourceDataFormat: senderFormat?.name || "Default",
+            targetDataFormat: receiverFormat?.name || "Default",
             correlationId: `CORR-${Date.now()}`,
           },
         }, null, 2);
@@ -322,7 +348,7 @@ export default function SimulationPage() {
     if (!cancelRef.current) {
       toast({ title: "Simulation complete", description: `Message delivered from ${senderSystem.name} to ${receiverSystem.name}${middlewareEnabled && middleware ? ` via ${middleware.name}` : ""}.` });
     }
-  }, [senderSystem, receiverSystem, selectedPayload, middlewareEnabled, middleware, fieldMappings, validationResults, toast]);
+  }, [senderSystem, receiverSystem, selectedPayload, senderFormat, receiverFormat, middlewareEnabled, middleware, fieldMappings, validationResults, toast]);
 
   const handleReset = useCallback(() => {
     cancelRef.current = true;
@@ -395,6 +421,26 @@ export default function SimulationPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                {senderSystem && senderSystem.dataFormats.length > 0 && (
+                  <Select value={senderFormatId} onValueChange={setSenderFormatId}>
+                    <SelectTrigger className="mt-1.5" data-testid="select-sender-format">
+                      <SelectValue placeholder="All data formats" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {senderSystem.dataFormats.map((fmt) => (
+                        <SelectItem key={fmt.id} value={fmt.id} data-testid={`sender-format-${fmt.id}`}>
+                          <span className="flex items-center gap-2">
+                            <span className="font-medium">{fmt.name}</span>
+                            <span className="text-xs text-muted-foreground">({fmt.protocol})</span>
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                {senderFormat && (
+                  <p className="text-[11px] text-muted-foreground mt-1">{senderFormat.description}</p>
+                )}
               </div>
 
               <div className="flex items-end justify-center">
@@ -427,6 +473,26 @@ export default function SimulationPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                {receiverSystem && receiverSystem.dataFormats.length > 0 && (
+                  <Select value={receiverFormatId} onValueChange={setReceiverFormatId}>
+                    <SelectTrigger className="mt-1.5" data-testid="select-receiver-format">
+                      <SelectValue placeholder="All data formats" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {receiverSystem.dataFormats.map((fmt) => (
+                        <SelectItem key={fmt.id} value={fmt.id} data-testid={`receiver-format-${fmt.id}`}>
+                          <span className="flex items-center gap-2">
+                            <span className="font-medium">{fmt.name}</span>
+                            <span className="text-xs text-muted-foreground">({fmt.protocol})</span>
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                {receiverFormat && (
+                  <p className="text-[11px] text-muted-foreground mt-1">{receiverFormat.description}</p>
+                )}
               </div>
             </div>
           </div>
@@ -470,7 +536,7 @@ export default function SimulationPage() {
                 Payload Source
               </label>
               <div className="flex items-center gap-2 flex-wrap">
-                {senderSystem.samplePayloads.map((p) => (
+                {filteredPayloads.map((p) => (
                   <Button
                     key={p.id}
                     variant={selectedPayloadId === p.id ? "default" : "secondary"}
@@ -481,6 +547,9 @@ export default function SimulationPage() {
                     {p.name}
                   </Button>
                 ))}
+                {filteredPayloads.length === 0 && senderFormatId && (
+                  <span className="text-xs text-muted-foreground italic">No sample payloads for this format</span>
+                )}
                 <div className="h-6 w-px bg-border mx-1" />
                 <Button
                   variant={selectedPayloadId === "custom-payload" ? "default" : "outline"}

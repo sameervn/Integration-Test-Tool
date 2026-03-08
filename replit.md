@@ -28,6 +28,10 @@ A client-side payload comparison and developer tooling app.
 ### E2E Simulation (/simulation)
 - Simulate end-to-end message flow between enterprise systems
 - 10 systems: SAP ERP, Salesforce, Oracle EBS, Workday, ServiceNow, REST API, SOAP Service, Kafka, AWS SQS/SNS, Database
+- **Data Format Selection**: each system has specific data formats (e.g., SAP: IDoc, BAPI/RFC, OData, Proxy/ABAP, REST API; Salesforce: REST API, SOAP API, Bulk API, Streaming/CDC, Composite; etc.)
+  - Format dropdown appears below system select showing format name and protocol
+  - Selecting a format filters available sample payloads to match
+  - Format info is included in simulation step details (serialization, transformation, routing)
 - Standard sample payloads per system (IDocs, SOAP envelopes, REST JSON, events, etc.)
 - Animated step-by-step simulation: Prepare → Validate → Transform → Route → Receive → Acknowledge
 - Automatic payload transformation between formats (XML↔JSON, XML↔XML, JSON↔JSON)
