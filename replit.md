@@ -42,10 +42,18 @@ A client-side payload comparison and developer tooling app.
 - Expand each step to inspect payload with line numbers
 - Copy payload from any step
 - "Compare Payloads" sends source + transformed payload to Compare page
+- **Connect to Client Systems**: "Load from System" button opens a connection dialog
+  - Configure endpoint URL, HTTP method, authentication (None/Bearer/Basic/API Key), custom headers, request body
+  - Test connectivity before loading data
+  - Load live data from external systems via backend proxy (avoids CORS)
+  - Preview loaded response data with line numbers
+  - Use loaded data as simulation payload
+  - Save/load connection configurations per system (persisted in localStorage)
 - Cancellation on selection change or component unmount
 
 ## Architecture
-- **Frontend-only tool** - no database or backend API needed
+- Backend proxy at `/api/proxy` (POST) and `/api/proxy/test` (POST) for external system connectivity
+- Otherwise **frontend-only tool** - no database needed
 - Built with React + TypeScript + Tailwind CSS + shadcn/ui
 - Diff computation via `diff` package
 - YAML support via `js-yaml` package
@@ -59,6 +67,8 @@ A client-side payload comparison and developer tooling app.
 - `client/src/lib/diff-utils.ts` - Diff computation, formatting, validation utilities
 - `client/src/lib/schema-parser.ts` - XSD/WSDL parsing and test case generation
 - `client/src/lib/systems-data.ts` - System definitions, sample payloads, and transformation logic
+- `client/src/components/connection-dialog.tsx` - Connection config dialog for loading live system data
+- `server/routes.ts` - Backend API with proxy endpoints for external system connectivity
 - `client/src/App.tsx` - Router setup
 
 ## Cross-Page Integration

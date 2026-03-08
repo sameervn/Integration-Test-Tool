@@ -8,6 +8,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Switch as ToggleSwitch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
+import ConnectionDialog from "@/components/connection-dialog";
 import {
   Play,
   RotateCcw,
@@ -25,6 +26,7 @@ import {
   ShieldCheck,
   GitBranch,
   TriangleAlert,
+  Plug,
 } from "lucide-react";
 import {
   systems,
@@ -54,19 +56,35 @@ export default function SimulationPage() {
   const [fieldMappings, setFieldMappings] = useState<FieldMapping[]>([]);
   const [validationResults, setValidationResults] = useState<InterfaceValidation[]>([]);
   const [showMappingPanel, setShowMappingPanel] = useState(false);
+  const [connectDialogOpen, setConnectDialogOpen] = useState(false);
+  const [connectDialogSystem, setConnectDialogSystem] = useState<"sender" | "receiver">("sender");
+  const [customPayload, setCustomPayload] = useState<{ content: string; name: string } | null>(null);
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const cancelRef = useRef(false);
 
   const senderSystem = senderId ? getSystemById(senderId) : undefined;
   const receiverSystem = receiverId ? getSystemById(receiverId) : undefined;
-  const selectedPayload = senderSystem?.samplePayloads.find((p) => p.id === selectedPayloadId);
+  const selectedPayload = selectedPayloadId === "custom-payload" && customPayload
+    ? { id: "custom-payload", name: customPayload.name, description: "Loaded from system", content: customPayload.content, messageType: "Custom" } as SamplePayload
+    : senderSystem?.samplePayloads.find((p) => p.id === selectedPayloadId);
   const middleware = middlewareId ? getMiddlewareById(middlewareId) : undefined;
+
+  const handleOpenConnect = useCallback((which: "sender" | "receiver") => {
+    setConnectDialogSystem(which);
+    setConnectDialogOpen(true);
+  }, []);
+
+  const handleDataLoaded = useCallback((payload: string, connectionName: string) => {
+    setCustomPayload({ content: payload, name: connectionName });
+    setSelectedPayloadId("custom-payload");
+  }, []);
 
   useEffect(() => {
     cancelRef.current = true;
     setIsRunning(false);
     setSelectedPayloadId("");
+    setCustomPayload(null);
     setSimulationSteps([]);
     setExpandedStep(null);
     setFieldMappings([]);
@@ -449,7 +467,7 @@ export default function SimulationPage() {
           {senderSystem && (
             <div className="mt-4">
               <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1.5 block">
-                Sample Payload
+                Payload Source
               </label>
               <div className="flex items-center gap-2 flex-wrap">
                 {senderSystem.samplePayloads.map((p) => (
@@ -463,10 +481,25 @@ export default function SimulationPage() {
                     {p.name}
                   </Button>
                 ))}
+                <div className="h-6 w-px bg-border mx-1" />
+                <Button
+                  variant={selectedPayloadId === "custom-payload" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => handleOpenConnect("sender")}
+                  data-testid="button-connect-sender"
+                >
+                  <Plug className="w-4 h-4 mr-1.5" />
+                  Load from System
+                </Button>
               </div>
-              {selectedPayload && (
+              {selectedPayload && selectedPayloadId !== "custom-payload" && (
                 <p className="text-xs text-muted-foreground mt-1.5">
                   {selectedPayload.description} ({selectedPayload.messageType})
+                </p>
+              )}
+              {selectedPayloadId === "custom-payload" && customPayload && (
+                <p className="text-xs text-muted-foreground mt-1.5">
+                  Loaded from: {customPayload.name} ({customPayload.content.length.toLocaleString()} chars)
                 </p>
               )}
             </div>
@@ -561,6 +594,15 @@ export default function SimulationPage() {
           )}
         </div>
       </ScrollArea>
+
+      {(senderSystem || receiverSystem) && (
+        <ConnectionDialog
+          open={connectDialogOpen}
+          onOpenChange={setConnectDialogOpen}
+          system={(connectDialogSystem === "sender" ? senderSystem : receiverSystem)!}
+          onDataLoaded={handleDataLoaded}
+        />
+      )}
     </div>
   );
 }
