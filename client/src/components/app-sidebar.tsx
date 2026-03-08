@@ -1,5 +1,6 @@
 import { Link, useLocation } from "wouter";
 import { LayoutDashboard, FileCode2, FlaskConical, Workflow, BarChart3, Settings2 } from "lucide-react";
+import gyanxLogo from "@assets/image_1772997081797.png";
 import {
   Sidebar,
   SidebarContent,
@@ -30,12 +31,14 @@ export function AppSidebar() {
     <Sidebar collapsible="icon">
       <SidebarHeader className="border-b border-sidebar-border">
         <div className="flex items-center gap-3 px-2 py-1.5 group-data-[collapsible=icon]:justify-center">
-          <div className="flex items-center justify-center w-8 h-8 rounded-md bg-primary/10 flex-shrink-0">
+          <img
+            src={gyanxLogo}
+            alt="GyanX.AI"
+            className="h-8 object-contain group-data-[collapsible=icon]:hidden"
+            data-testid="img-brand-logo"
+          />
+          <div className="hidden group-data-[collapsible=icon]:flex items-center justify-center w-8 h-8 rounded-md bg-primary/10 flex-shrink-0">
             <span className="text-sm font-black text-primary tracking-tighter leading-none">Gx</span>
-          </div>
-          <div className="flex flex-col min-w-0 group-data-[collapsible=icon]:hidden">
-            <span className="text-sm font-bold tracking-tight leading-tight" data-testid="text-brand-name">GyanX.AI</span>
-            <span className="text-[10px] text-muted-foreground leading-tight" data-testid="text-app-title">Integration Test Tool</span>
           </div>
         </div>
       </SidebarHeader>
