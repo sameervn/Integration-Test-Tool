@@ -11,6 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import ConnectionDialog from "@/components/connection-dialog";
 import MiddlewareConnectDialog from "@/components/middleware-connect-dialog";
 import type { MiddlewareConnectionConfig } from "@/components/middleware-connect-dialog";
+import { saveRecord } from "@/lib/analytics-store";
 import {
   Play,
   RotateCcw,
@@ -318,6 +319,23 @@ export default function SimulationPage() {
           steps[i].detail = `Interface validation FAILED — ${validationResults.filter((v) => v.status === "fail").length} check(s) failed`;
           setSimulationSteps([...steps]);
           setIsRunning(false);
+          const failTime = steps[i].timestamp && steps[0].timestamp ? steps[i].timestamp! - steps[0].timestamp! : 0;
+          saveRecord({
+            id: `sim-${Date.now()}`,
+            timestamp: Date.now(),
+            senderSystemId: senderSystem.id,
+            senderSystemName: senderSystem.name,
+            receiverSystemId: receiverSystem.id,
+            receiverSystemName: receiverSystem.name,
+            interfaceId: selectedInterface?.id || null,
+            interfaceName: selectedInterface?.name || null,
+            middlewareId: middleware?.id || null,
+            middlewareName: middleware?.name || null,
+            messageType: selectedPayload.messageType || null,
+            status: "error",
+            durationMs: failTime,
+            payloadFormat: senderSystem.payloadFormat.toUpperCase(),
+          });
           toast({ title: "Validation failed", description: "Interface validation failed. Review the validation report for details.", variant: "destructive" });
           return;
         }
@@ -397,6 +415,25 @@ export default function SimulationPage() {
     setIsRunning(false);
 
     if (!cancelRef.current) {
+      const totalDuration = steps[steps.length - 1]?.timestamp && steps[0]?.timestamp
+        ? steps[steps.length - 1].timestamp! - steps[0].timestamp!
+        : 0;
+      saveRecord({
+        id: `sim-${Date.now()}`,
+        timestamp: Date.now(),
+        senderSystemId: senderSystem.id,
+        senderSystemName: senderSystem.name,
+        receiverSystemId: receiverSystem.id,
+        receiverSystemName: receiverSystem.name,
+        interfaceId: selectedInterface?.id || null,
+        interfaceName: selectedInterface?.name || null,
+        middlewareId: middlewareEnabled && middleware ? middleware.id : null,
+        middlewareName: middlewareEnabled && middleware ? middleware.name : null,
+        messageType: selectedPayload.messageType || null,
+        status: "success",
+        durationMs: totalDuration,
+        payloadFormat: senderSystem.payloadFormat.toUpperCase(),
+      });
       toast({ title: "Simulation complete", description: `Message delivered from ${senderSystem.name} to ${receiverSystem.name}${middlewareEnabled && middleware ? ` via ${middleware.name}` : ""}.` });
     }
   }, [senderSystem, receiverSystem, selectedPayload, senderFormat, receiverFormat, middlewareEnabled, middleware, selectedInterface, mwConnectionConfig, receiverConnectionName, fieldMappings, validationResults, toast]);

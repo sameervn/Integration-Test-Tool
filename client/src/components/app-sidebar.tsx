@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { FileCode2, FlaskConical, Workflow } from "lucide-react";
+import { FileCode2, FlaskConical, Workflow, BarChart3 } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -18,6 +18,7 @@ const navItems = [
   { path: "/", label: "Compare", icon: FileCode2 },
   { path: "/test-cases", label: "Test Cases", icon: FlaskConical },
   { path: "/simulation", label: "E2E Simulation", icon: Workflow },
+  { path: "/analytics", label: "Analytics", icon: BarChart3 },
 ];
 
 export function AppSidebar() {

@@ -63,6 +63,16 @@ An enterprise integration test tool for payload comparison, test case generation
   - Use loaded data as simulation payload
   - Save/load connection configurations per system (persisted in localStorage)
 - Cancellation on selection change or component unmount
+- **Simulation tracking**: each completed/failed simulation is recorded to localStorage for analytics
+
+### Analytics (/analytics)
+- Dashboard with 4 tabs: **Overview**, **Systems**, **Interfaces**, **Test Cases**
+- **Overview**: total simulations, success/failure counts, success rate, avg duration, charts by system, message type, payload format, middleware usage, timeline
+- **Systems**: system involvement counts, system pair breakdown with success/failure rates
+- **Interfaces**: per-interface usage stats with avg duration, message type distribution, middleware breakdown
+- **Test Cases**: S/4HANA test case counts by module, direction, format, and scenario; module detail cards
+- Refresh and Clear History controls
+- Data persisted in localStorage (`simulation-analytics` key)
 
 ## Architecture
 - Backend proxy at `/api/proxy` (POST) and `/api/proxy/test` (POST) for external system connectivity
@@ -84,6 +94,8 @@ An enterprise integration test tool for payload comparison, test case generation
 - `client/src/lib/systems-data.ts` - System definitions, sample payloads, and transformation logic
 - `client/src/lib/s4hana-test-cases.ts` - S/4HANA standard test cases and design spec parser
 - `client/src/lib/doc-parser.ts` - Word (.docx) and PowerPoint (.pptx) text extraction
+- `client/src/pages/analytics.tsx` - Analytics dashboard page
+- `client/src/lib/analytics-store.ts` - Simulation tracking and analytics computation (localStorage)
 - `client/src/components/app-sidebar.tsx` - Left sidebar navigation with GyanX.AI branding
 - `client/src/components/connection-dialog.tsx` - Connection config dialog for loading live system data
 - `client/src/components/middleware-connect-dialog.tsx` - Middleware connection config dialog (MuleSoft, SAP CPI, etc.)
