@@ -41,6 +41,7 @@ import {
   type S4HANATestCase,
   type DesignSpecTestCase,
 } from "@/lib/s4hana-test-cases";
+import { isBinaryDocFormat, extractTextFromFile } from "@/lib/doc-parser";
 
 type TabMode = "schema" | "s4hana" | "designspec";
 
@@ -215,36 +216,56 @@ export default function TestCasesPage() {
     });
   }, []);
 
-  const handleSpecFileLoad = useCallback((file: File) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const text = e.target?.result as string;
-      setSpecContent(text);
-      setSpecFileName(file.name);
-      setSpecError(null);
+  const processSpecText = useCallback((text: string, fileName: string) => {
+    setSpecContent(text);
+    setSpecFileName(fileName);
+    setSpecError(null);
 
-      try {
-        const cases = parseDesignSpec(text);
-        setSpecTestCases(cases);
-        setSpecExpandedCases(new Set(cases.length <= 3 ? cases.map((c) => c.id) : [cases[0]?.id].filter(Boolean)));
+    try {
+      const cases = parseDesignSpec(text);
+      setSpecTestCases(cases);
+      setSpecExpandedCases(new Set(cases.length <= 3 ? cases.map((c) => c.id) : [cases[0]?.id].filter(Boolean)));
 
-        if (cases.length === 0) {
-          setSpecError("No integration scenarios or message types detected in the document. Try adding sections with message types, interface names, or field definitions.");
-          toast({ title: "No test cases", description: "Could not extract test cases from the document.", variant: "destructive" });
-        } else {
-          toast({ title: "Design spec parsed", description: `Generated ${cases.length} test case${cases.length !== 1 ? "s" : ""} from ${file.name}` });
-        }
-      } catch (err: any) {
-        setSpecError(err.message || "Failed to parse design spec");
-        setSpecTestCases([]);
-        toast({ title: "Parse error", description: "Unable to parse the design specification.", variant: "destructive" });
+      if (cases.length === 0) {
+        setSpecError("No integration scenarios or message types detected in the document. Try adding sections with message types, interface names, or field definitions.");
+        toast({ title: "No test cases", description: "Could not extract test cases from the document.", variant: "destructive" });
+      } else {
+        toast({ title: "Design spec parsed", description: `Generated ${cases.length} test case${cases.length !== 1 ? "s" : ""} from ${fileName}` });
       }
-    };
-    reader.onerror = () => {
-      toast({ title: "Upload failed", description: "Unable to read the file.", variant: "destructive" });
-    };
-    reader.readAsText(file);
+    } catch (err: any) {
+      setSpecError(err.message || "Failed to parse design spec");
+      setSpecTestCases([]);
+      toast({ title: "Parse error", description: "Unable to parse the design specification.", variant: "destructive" });
+    }
   }, [toast]);
+
+  const handleSpecFileLoad = useCallback((file: File) => {
+    if (isBinaryDocFormat(file.name)) {
+      extractTextFromFile(file)
+        .then((text) => {
+          if (!text.trim()) {
+            setSpecError("No text content could be extracted from the file.");
+            toast({ title: "Empty document", description: "The file appears to contain no readable text.", variant: "destructive" });
+            return;
+          }
+          processSpecText(text, file.name);
+        })
+        .catch(() => {
+          setSpecError("Failed to extract text from the document. Make sure the file is a valid .docx or .pptx file.");
+          toast({ title: "Extract failed", description: "Unable to read the document file.", variant: "destructive" });
+        });
+    } else {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const text = e.target?.result as string;
+        processSpecText(text, file.name);
+      };
+      reader.onerror = () => {
+        toast({ title: "Upload failed", description: "Unable to read the file.", variant: "destructive" });
+      };
+      reader.readAsText(file);
+    }
+  }, [processSpecText, toast]);
 
   const handleSpecPaste = useCallback((text: string) => {
     if (!text.trim()) return;
@@ -312,7 +333,7 @@ export default function TestCasesPage() {
       <input
         ref={specFileInputRef}
         type="file"
-        accept=".md,.txt,.csv"
+        accept=".md,.txt,.csv,.docx,.pptx"
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];
@@ -771,7 +792,7 @@ function DesignSpecTab({
             )}
 
             <p className="text-xs text-muted-foreground">
-              Supports .md, .txt, and .csv files with integration specifications
+              Supports .md, .txt, .csv, .docx, and .pptx files with integration specifications
             </p>
 
             {specError && (

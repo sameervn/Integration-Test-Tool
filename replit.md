@@ -29,7 +29,7 @@ A client-side payload comparison and developer tooling app.
 - **Design Spec**: Upload or paste design specification documents
   - Auto-extracts interface definitions, message types, and field mappings
   - Generates test case payloads (XML or JSON) from spec content
-  - Supports markdown, text, and structured documents
+  - Supports .md, .txt, .csv, .docx (Word), and .pptx (PowerPoint) files
 - All tabs support: expand/collapse, copy, download, send to Compare, **send to Simulation**
 - "Use in Simulation" button loads test case payload directly into E2E simulation page
 - Drag-and-drop file upload support
@@ -71,6 +71,8 @@ A client-side payload comparison and developer tooling app.
 - Diff computation via `diff` package
 - YAML support via `js-yaml` package
 - XSD/WSDL parsing via browser DOMParser
+- Word (.docx) extraction via `mammoth` package
+- PowerPoint (.pptx) extraction via `jszip` package
 
 ## Key Files
 - `client/src/components/app-layout.tsx` - Shared layout with navigation and theme toggle
@@ -81,6 +83,7 @@ A client-side payload comparison and developer tooling app.
 - `client/src/lib/schema-parser.ts` - XSD/WSDL parsing and test case generation
 - `client/src/lib/systems-data.ts` - System definitions, sample payloads, and transformation logic
 - `client/src/lib/s4hana-test-cases.ts` - S/4HANA standard test cases and design spec parser
+- `client/src/lib/doc-parser.ts` - Word (.docx) and PowerPoint (.pptx) text extraction
 - `client/src/components/connection-dialog.tsx` - Connection config dialog for loading live system data
 - `client/src/components/middleware-connect-dialog.tsx` - Middleware connection config dialog (MuleSoft, SAP CPI, etc.)
 - `server/routes.ts` - Backend API with proxy endpoints for external system connectivity
