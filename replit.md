@@ -1,6 +1,6 @@
-# Payload Compare
+# Integration Test Tool (GyanX.AI)
 
-A client-side payload comparison and developer tooling app.
+An enterprise integration test tool for payload comparison, test case generation, and E2E system simulation.
 
 ## Features
 
@@ -84,6 +84,7 @@ A client-side payload comparison and developer tooling app.
 - `client/src/lib/systems-data.ts` - System definitions, sample payloads, and transformation logic
 - `client/src/lib/s4hana-test-cases.ts` - S/4HANA standard test cases and design spec parser
 - `client/src/lib/doc-parser.ts` - Word (.docx) and PowerPoint (.pptx) text extraction
+- `client/src/components/app-sidebar.tsx` - Left sidebar navigation with GyanX.AI branding
 - `client/src/components/connection-dialog.tsx` - Connection config dialog for loading live system data
 - `client/src/components/middleware-connect-dialog.tsx` - Middleware connection config dialog (MuleSoft, SAP CPI, etc.)
 - `server/routes.ts` - Backend API with proxy endpoints for external system connectivity
