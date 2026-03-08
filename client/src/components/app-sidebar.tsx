@@ -30,13 +30,14 @@ export function AppSidebar() {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="border-b border-sidebar-border">
-        <div className="flex items-center gap-3 px-2 py-1.5 group-data-[collapsible=icon]:justify-center">
+        <div className="flex flex-col gap-1 px-2 py-1.5 group-data-[collapsible=icon]:items-center">
           <img
             src={gyanxLogo}
             alt="GyanX.AI"
             className="h-8 object-contain group-data-[collapsible=icon]:hidden"
             data-testid="img-brand-logo"
           />
+          <span className="text-[10px] text-muted-foreground leading-tight group-data-[collapsible=icon]:hidden" data-testid="text-app-title">Integration Test Tool</span>
           <div className="hidden group-data-[collapsible=icon]:flex items-center justify-center w-8 h-8 rounded-md bg-primary/10 flex-shrink-0">
             <span className="text-sm font-black text-primary tracking-tighter leading-none">Gx</span>
           </div>
