@@ -15,14 +15,23 @@ A client-side payload comparison and developer tooling app.
 - Responsive layout (stacked on mobile, side-by-side on desktop)
 
 ### Test Cases (/test-cases)
-- Upload XSD or WSDL schema files
-- Auto-parses schema to generate sample XML test cases
-- XSD: generates Standard, Minimal, and Full variants per root element
-- WSDL: generates SOAP request/response envelopes per operation
-- Smart sample data based on element names and types
-- Filter test cases by category (request/response/element)
-- Expand/collapse individual or all test cases
-- Copy, download, or send test cases directly to the Compare page
+- Three tabs: **S/4HANA Standard**, **XSD/WSDL**, **Design Spec**
+- **S/4HANA Standard**: 16 predefined test cases across 8 SAP modules (SD, MM, FI, HR, PP, QM, WM, BP)
+  - Covers Order-to-Cash, Procure-to-Pay, Master Data, Record-to-Report, Plan-to-Produce, etc.
+  - IDoc XML and OData JSON formats with realistic sample payloads
+  - Filter by module, direction (Inbound/Outbound), and search
+  - Tags, scenario labels, and expected response payloads where applicable
+- **XSD/WSDL**: Upload schema files to auto-generate XML test cases
+  - XSD: generates Standard, Minimal, and Full variants per root element
+  - WSDL: generates SOAP request/response envelopes per operation
+  - Smart sample data based on element names and types
+  - Filter test cases by category (request/response/element)
+- **Design Spec**: Upload or paste design specification documents
+  - Auto-extracts interface definitions, message types, and field mappings
+  - Generates test case payloads (XML or JSON) from spec content
+  - Supports markdown, text, and structured documents
+- All tabs support: expand/collapse, copy, download, send to Compare, **send to Simulation**
+- "Use in Simulation" button loads test case payload directly into E2E simulation page
 - Drag-and-drop file upload support
 
 ### E2E Simulation (/simulation)
@@ -71,6 +80,7 @@ A client-side payload comparison and developer tooling app.
 - `client/src/lib/diff-utils.ts` - Diff computation, formatting, validation utilities
 - `client/src/lib/schema-parser.ts` - XSD/WSDL parsing and test case generation
 - `client/src/lib/systems-data.ts` - System definitions, sample payloads, and transformation logic
+- `client/src/lib/s4hana-test-cases.ts` - S/4HANA standard test cases and design spec parser
 - `client/src/components/connection-dialog.tsx` - Connection config dialog for loading live system data
 - `client/src/components/middleware-connect-dialog.tsx` - Middleware connection config dialog (MuleSoft, SAP CPI, etc.)
 - `server/routes.ts` - Backend API with proxy endpoints for external system connectivity
@@ -78,6 +88,7 @@ A client-side payload comparison and developer tooling app.
 
 ## Cross-Page Integration
 - sessionStorage keys: `compare-left`, `compare-right`, `compare-format` for passing payloads to Compare page
+- sessionStorage keys: `simulation-test-payload`, `simulation-test-name` for sending test case payloads to Simulation page
 
 ## Running
 - `npm run dev` starts the Express + Vite dev server on port 5000

@@ -111,13 +111,20 @@ export default function SimulationPage() {
     cancelRef.current = true;
     setIsRunning(false);
     setSenderFormatId("");
-    setSelectedPayloadId("");
-    setCustomPayload(null);
     setSimulationSteps([]);
     setExpandedStep(null);
     setFieldMappings([]);
     setValidationResults([]);
     setShowMappingPanel(false);
+    if (pendingTestPayloadRef.current) {
+      const pending = pendingTestPayloadRef.current;
+      pendingTestPayloadRef.current = null;
+      setCustomPayload({ content: pending.content, name: pending.name });
+      setSelectedPayloadId("custom-payload");
+    } else {
+      setSelectedPayloadId("");
+      setCustomPayload(null);
+    }
   }, [senderId]);
 
   useEffect(() => {
@@ -153,6 +160,25 @@ export default function SimulationPage() {
 
   useEffect(() => {
     return () => { cancelRef.current = true; };
+  }, []);
+
+  const pendingTestPayloadRef = useRef<{ content: string; name: string } | null>(null);
+
+  useEffect(() => {
+    const testPayload = sessionStorage.getItem("simulation-test-payload");
+    const testName = sessionStorage.getItem("simulation-test-name");
+    if (testPayload && testName) {
+      sessionStorage.removeItem("simulation-test-payload");
+      sessionStorage.removeItem("simulation-test-name");
+      if (!senderId) {
+        pendingTestPayloadRef.current = { content: testPayload, name: testName };
+        const isXml = testPayload.trim().startsWith("<");
+        setSenderId(isXml ? "sap-erp" : "salesforce");
+      } else {
+        setCustomPayload({ content: testPayload, name: testName });
+        setSelectedPayloadId("custom-payload");
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -662,8 +688,9 @@ export default function SimulationPage() {
                 </p>
               )}
               {selectedPayloadId === "custom-payload" && customPayload && (
-                <p className="text-xs text-muted-foreground mt-1.5">
-                  Loaded from: {customPayload.name} ({customPayload.content.length.toLocaleString()} chars)
+                <p className="text-xs text-muted-foreground mt-1.5" data-testid="text-custom-payload-info">
+                  <Badge variant="outline" className="text-[10px] mr-1.5">Custom</Badge>
+                  {customPayload.name} ({customPayload.content.length.toLocaleString()} chars)
                 </p>
               )}
             </div>
