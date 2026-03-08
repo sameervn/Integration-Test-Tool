@@ -4,7 +4,15 @@ An enterprise integration test tool for payload comparison, test case generation
 
 ## Features
 
-### Compare (/)
+### Dashboard (/)
+- KPI cards: Total Simulations, Success Rate, Avg Duration, Test Cases count
+- System Connectivity status: Database, GitHub, Test Management, AI Model (from settings)
+- Recent Simulations list (last 8 runs with status, duration, timestamps)
+- Top Integration Paths with success rate bars
+- Quick Action cards linking to Compare, Test Cases, Simulation, Analytics
+- Refresh button to reload live data
+
+### Compare (/compare)
 - Compare payloads in JSON, XML, YAML, and Plain Text formats
 - Auto-format (beautify) and minify payloads
 - Side-by-side diff view with additions/deletions highlighting
@@ -93,6 +101,7 @@ An enterprise integration test tool for payload comparison, test case generation
 
 ## Key Files
 - `client/src/components/app-layout.tsx` - Shared layout with navigation and theme toggle
+- `client/src/pages/dashboard.tsx` - Dashboard home page with KPIs, connectivity, activity
 - `client/src/pages/compare.tsx` - Payload compare page
 - `client/src/pages/test-cases.tsx` - XSD/WSDL test case generator page
 - `client/src/pages/simulation.tsx` - E2E system simulation page

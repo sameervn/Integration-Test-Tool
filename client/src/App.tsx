@@ -4,6 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
+import DashboardPage from "@/pages/dashboard";
 import ComparePage from "@/pages/compare";
 import TestCasesPage from "@/pages/test-cases";
 import SimulationPage from "@/pages/simulation";
@@ -14,7 +15,8 @@ import AppLayout from "@/components/app-layout";
 function Router() {
   return (
     <Switch>
-      <Route path="/" component={ComparePage} />
+      <Route path="/" component={DashboardPage} />
+      <Route path="/compare" component={ComparePage} />
       <Route path="/test-cases" component={TestCasesPage} />
       <Route path="/simulation" component={SimulationPage} />
       <Route path="/analytics" component={AnalyticsPage} />

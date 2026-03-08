@@ -170,7 +170,7 @@ export default function TestCasesPage() {
     sessionStorage.setItem(`compare-${side}`, payload);
     const isXml = payload.trim().startsWith("<");
     sessionStorage.setItem("compare-format", isXml ? "xml" : "json");
-    navigate("/");
+    navigate("/compare");
     toast({ title: "Sent to Compare", description: `Test case loaded into the ${side} panel.` });
   }, [navigate, toast]);
 

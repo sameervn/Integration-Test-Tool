@@ -473,7 +473,7 @@ export default function SimulationPage() {
     sessionStorage.setItem("compare-right", transformedContent);
     const isXml = sourceStep.payload.trim().startsWith("<") || transformedContent.trim().startsWith("<");
     sessionStorage.setItem("compare-format", isXml ? "xml" : "json");
-    navigate("/");
+    navigate("/compare");
     toast({ title: "Sent to Compare", description: "Source and transformed payloads loaded into Compare." });
   }, [simulationSteps, navigate, toast]);
 
