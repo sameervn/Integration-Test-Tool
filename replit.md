@@ -74,6 +74,13 @@ An enterprise integration test tool for payload comparison, test case generation
 - Refresh and Clear History controls
 - Data persisted in localStorage (`simulation-analytics` key)
 
+### Settings (/settings)
+- **General**: AI model configuration (OpenAI, Anthropic, Google AI, Azure, Local), backend database setup (PostgreSQL, MySQL, MSSQL, Oracle, MongoDB, SQLite)
+- **Integrations**: GitHub connection (repo, branch, OAuth), test cycle management (HP ALM/QC, Jira Xray/Zephyr, Azure DevOps, TestRail, qTest, PractiTest, TestLink, Rally, SpiraTest)
+- **Notifications**: configurable channels (Email, Slack, Microsoft Teams, Webhook) with enable/disable per channel
+- **Alerts**: alert rules with trigger events (simulation failure, validation failure, warnings, test generation, connection failure, payload mismatch), severity levels (info/warning/critical), and channel routing
+- Settings persisted in localStorage (`app-settings` key) with deep-merge defaults
+
 ## Architecture
 - Backend proxy at `/api/proxy` (POST) and `/api/proxy/test` (POST) for external system connectivity
 - Otherwise **frontend-only tool** - no database needed
@@ -95,7 +102,9 @@ An enterprise integration test tool for payload comparison, test case generation
 - `client/src/lib/s4hana-test-cases.ts` - S/4HANA standard test cases and design spec parser
 - `client/src/lib/doc-parser.ts` - Word (.docx) and PowerPoint (.pptx) text extraction
 - `client/src/pages/analytics.tsx` - Analytics dashboard page
+- `client/src/pages/settings.tsx` - Settings page (General, Integrations, Notifications, Alerts)
 - `client/src/lib/analytics-store.ts` - Simulation tracking and analytics computation (localStorage)
+- `client/src/lib/settings-store.ts` - Settings persistence and configuration types (localStorage)
 - `client/src/components/app-sidebar.tsx` - Left sidebar navigation with GyanX.AI branding
 - `client/src/components/connection-dialog.tsx` - Connection config dialog for loading live system data
 - `client/src/components/middleware-connect-dialog.tsx` - Middleware connection config dialog (MuleSoft, SAP CPI, etc.)

@@ -8,6 +8,7 @@ import ComparePage from "@/pages/compare";
 import TestCasesPage from "@/pages/test-cases";
 import SimulationPage from "@/pages/simulation";
 import AnalyticsPage from "@/pages/analytics";
+import SettingsPage from "@/pages/settings";
 import AppLayout from "@/components/app-layout";
 
 function Router() {
@@ -17,6 +18,7 @@ function Router() {
       <Route path="/test-cases" component={TestCasesPage} />
       <Route path="/simulation" component={SimulationPage} />
       <Route path="/analytics" component={AnalyticsPage} />
+      <Route path="/settings" component={SettingsPage} />
       <Route component={NotFound} />
     </Switch>
   );
