@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { LayoutDashboard, FileCode2, FlaskConical, Workflow, BarChart3, Settings2 } from "lucide-react";
+import { LayoutDashboard, FileCode2, FlaskConical, Workflow, ArrowRightLeft, BarChart3, Settings2 } from "lucide-react";
 import gyanxLogo from "@assets/image_1772997081797.png";
 import {
   Sidebar,
@@ -20,6 +20,7 @@ const navItems = [
   { path: "/compare", label: "Compare", icon: FileCode2 },
   { path: "/test-cases", label: "Test Cases", icon: FlaskConical },
   { path: "/simulation", label: "E2E Simulation", icon: Workflow },
+  { path: "/migration", label: "Migration Test", icon: ArrowRightLeft },
   { path: "/analytics", label: "Analytics", icon: BarChart3 },
   { path: "/settings", label: "Settings", icon: Settings2 },
 ];

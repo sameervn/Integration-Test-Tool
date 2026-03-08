@@ -82,6 +82,17 @@ An enterprise integration test tool for payload comparison, test case generation
 - Refresh and Clear History controls
 - Data persisted in localStorage (`simulation-analytics` key)
 
+### Migration Test (/migration)
+- **ERP Migration**: connect to source legacy ERP and target new ERP (SAP, Salesforce, Oracle EBS, Workday, ServiceNow)
+  - Load messages from source system via API fetch, sample payloads, file upload, or manual paste
+  - Select/deselect messages for replay; automatic format transformation between systems
+  - Replay selected messages in target system (live via proxy or simulated)
+  - Results timeline with pass/fail status, duration, and transformed payload copy
+- **Middleware Migration**: connect source and target middleware platforms (MuleSoft, Dell Boomi, SAP CPI, IBM ACE, Azure Integration, WSO2)
+  - Interface name filter to target specific integration flows
+  - Load messages from source middleware, upload, or paste
+  - Replay in target middleware with per-message results
+
 ### Settings (/settings)
 - **General**: AI model configuration (OpenAI, Anthropic, Google AI, Azure, Local), backend database setup (PostgreSQL, MySQL, MSSQL, Oracle, MongoDB, SQLite)
 - **Integrations**: GitHub connection (repo, branch, OAuth), test cycle management (HP ALM/QC, Jira Xray/Zephyr, Azure DevOps, TestRail, qTest, PractiTest, TestLink, Rally, SpiraTest)
@@ -110,6 +121,7 @@ An enterprise integration test tool for payload comparison, test case generation
 - `client/src/lib/systems-data.ts` - System definitions, sample payloads, and transformation logic
 - `client/src/lib/s4hana-test-cases.ts` - S/4HANA standard test cases and design spec parser
 - `client/src/lib/doc-parser.ts` - Word (.docx) and PowerPoint (.pptx) text extraction
+- `client/src/pages/migration.tsx` - Migration test page (ERP and Middleware migration)
 - `client/src/pages/analytics.tsx` - Analytics dashboard page
 - `client/src/pages/settings.tsx` - Settings page (General, Integrations, Notifications, Alerts)
 - `client/src/lib/analytics-store.ts` - Simulation tracking and analytics computation (localStorage)
