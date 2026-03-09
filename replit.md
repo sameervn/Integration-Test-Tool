@@ -63,8 +63,14 @@ An enterprise integration test tool for payload comparison, test case generation
 - Expand each step to inspect payload with line numbers
 - Copy payload from any step
 - "Compare Payloads" sends source + transformed payload to Compare page
+- **Manual Payload Input**: Upload File (.xml/.json/.txt/.csv/.yaml/.yml) or Paste payload directly
+  - Paste panel with textarea, "Use Payload" / "Cancel" buttons
+  - File upload via hidden input with Upload button
+  - Both methods set custom-payload with source tracking (system/paste/upload)
 - **Connect to Client Systems**: "Load from System" (sender) and "Connect to {System}" (receiver) buttons open connection dialogs
-  - Configure endpoint URL, HTTP method, authentication (None/Bearer/Basic/API Key), custom headers, request body
+  - Configure endpoint URL, HTTP method, authentication (None/Bearer/Basic/API Key/OAuth Client Credentials), custom headers, request body
+  - OAuth Client Credentials: token URL, client ID, client secret fields; auto-fetches token via /api/proxy before requests
+  - Client secrets are NOT persisted to localStorage (session-only)
   - Test connectivity before loading data
   - Load live data from external systems via backend proxy (avoids CORS)
   - Preview loaded response data with line numbers
@@ -85,11 +91,14 @@ An enterprise integration test tool for payload comparison, test case generation
 ### Migration Test (/migration)
 - **ERP Migration**: connect to source legacy ERP and target new ERP (SAP, Salesforce, Oracle EBS, Workday, ServiceNow)
   - Load messages from source system via API fetch, sample payloads, file upload, or manual paste
+  - Connection panels support auth types: None, Bearer Token, Basic Auth, API Key, OAuth Client Credentials
+  - OAuth Client Credentials: token URL, client ID, client secret with auto-token fetch via /api/proxy
   - Select/deselect messages for replay; automatic format transformation between systems
   - Replay selected messages in target system (live via proxy or simulated)
   - Results timeline with pass/fail status, duration, and transformed payload copy
 - **Middleware Migration**: connect source and target middleware platforms (MuleSoft, Dell Boomi, SAP CPI, IBM ACE, Azure Integration, WSO2)
   - Interface name filter to target specific integration flows
+  - Connection panels with same auth types including OAuth Client Credentials
   - Load messages from source middleware, upload, or paste
   - Replay in target middleware with per-message results
 

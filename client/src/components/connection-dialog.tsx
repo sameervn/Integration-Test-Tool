@@ -26,9 +26,12 @@ export interface ConnectionConfig {
   url: string;
   method: string;
   headers: Record<string, string>;
-  authType: "none" | "basic" | "bearer" | "api-key";
+  authType: "none" | "basic" | "bearer" | "api-key" | "oauth-client";
   authValue: string;
   authUser?: string;
+  clientId?: string;
+  clientSecret?: string;
+  tokenUrl?: string;
   body?: string;
 }
 
@@ -61,6 +64,9 @@ export default function ConnectionDialog({ open, onOpenChange, system, onDataLoa
   const [authType, setAuthType] = useState<ConnectionConfig["authType"]>("none");
   const [authValue, setAuthValue] = useState("");
   const [authUser, setAuthUser] = useState("");
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [tokenUrl, setTokenUrl] = useState("");
   const [headersText, setHeadersText] = useState("");
   const [requestBody, setRequestBody] = useState("");
   const [connectionName, setConnectionName] = useState("");
@@ -79,6 +85,9 @@ export default function ConnectionDialog({ open, onOpenChange, system, onDataLoa
     setAuthType("none");
     setAuthValue("");
     setAuthUser("");
+    setClientId("");
+    setClientSecret("");
+    setTokenUrl("");
     setHeadersText("");
     setRequestBody("");
     setTestResult(null);
@@ -98,7 +107,29 @@ export default function ConnectionDialog({ open, onOpenChange, system, onDataLoa
     return headers;
   }, [headersText]);
 
-  const buildHeaders = useCallback((): Record<string, string> => {
+  const fetchOAuthToken = useCallback(async (): Promise<string> => {
+    const resp = await fetch("/api/proxy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: tokenUrl,
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "Authorization": `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
+        },
+        body: "grant_type=client_credentials",
+        timeout: 10000,
+      }),
+    });
+    const data = await resp.json();
+    if (data.error) throw new Error(data.error);
+    const parsed = JSON.parse(data.body);
+    if (parsed.access_token) return parsed.access_token;
+    throw new Error("No access_token in response");
+  }, [tokenUrl, clientId, clientSecret]);
+
+  const buildHeaders = useCallback(async (): Promise<Record<string, string>> => {
     const h = parseHeaders();
     if (authType === "bearer" && authValue) {
       h["Authorization"] = `Bearer ${authValue}`;
@@ -106,6 +137,9 @@ export default function ConnectionDialog({ open, onOpenChange, system, onDataLoa
       h["Authorization"] = `Basic ${btoa(`${authUser}:${authValue}`)}`;
     } else if (authType === "api-key" && authValue) {
       h["X-API-Key"] = authValue;
+    } else if (authType === "oauth-client" && clientId && clientSecret && tokenUrl) {
+      const token = await fetchOAuthToken();
+      h["Authorization"] = `Bearer ${token}`;
     }
     if (!h["Content-Type"]) {
       h["Content-Type"] = system.payloadFormat === "xml" ? "application/xml" : "application/json";
@@ -114,7 +148,7 @@ export default function ConnectionDialog({ open, onOpenChange, system, onDataLoa
       h["Accept"] = system.payloadFormat === "xml" ? "application/xml, text/xml" : "application/json";
     }
     return h;
-  }, [parseHeaders, authType, authValue, authUser, system.payloadFormat]);
+  }, [parseHeaders, authType, authValue, authUser, clientId, clientSecret, tokenUrl, fetchOAuthToken, system.payloadFormat]);
 
   const handleTestConnection = useCallback(async () => {
     if (!url.trim()) {
@@ -124,13 +158,14 @@ export default function ConnectionDialog({ open, onOpenChange, system, onDataLoa
     setIsTesting(true);
     setTestResult(null);
     try {
+      const hdrs = await buildHeaders();
       const resp = await fetch("/api/proxy/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           url: url.trim(),
           method,
-          headers: buildHeaders(),
+          headers: hdrs,
           timeout: 10000,
         }),
       });
@@ -154,13 +189,14 @@ export default function ConnectionDialog({ open, onOpenChange, system, onDataLoa
     setIsLoading(true);
     setLoadedData(null);
     try {
+      const hdrs = await buildHeaders();
       const resp = await fetch("/api/proxy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           url: url.trim(),
           method,
-          headers: buildHeaders(),
+          headers: hdrs,
           body: requestBody || undefined,
           timeout: 15000,
         }),
@@ -210,6 +246,9 @@ export default function ConnectionDialog({ open, onOpenChange, system, onDataLoa
       authType,
       authValue,
       authUser,
+      clientId: clientId || undefined,
+      clientSecret: undefined,
+      tokenUrl: tokenUrl || undefined,
       body: requestBody || undefined,
     };
     const all = loadSavedConnections().filter((c) => c.systemId !== system.id || c.name !== connectionName.trim());
@@ -217,7 +256,7 @@ export default function ConnectionDialog({ open, onOpenChange, system, onDataLoa
     saveConnections(all);
     setSavedConnections(all.filter((c) => c.systemId === system.id));
     toast({ title: "Saved", description: `Connection "${connectionName}" saved.` });
-  }, [connectionName, url, method, parseHeaders, authType, authValue, authUser, requestBody, system.id, toast]);
+  }, [connectionName, url, method, parseHeaders, authType, authValue, authUser, clientId, clientSecret, tokenUrl, requestBody, system.id, toast]);
 
   const handleLoadConnection = useCallback((config: ConnectionConfig) => {
     setConnectionName(config.name);
@@ -226,6 +265,9 @@ export default function ConnectionDialog({ open, onOpenChange, system, onDataLoa
     setAuthType(config.authType);
     setAuthValue(config.authValue);
     setAuthUser(config.authUser || "");
+    setClientId(config.clientId || "");
+    setClientSecret(config.clientSecret || "");
+    setTokenUrl(config.tokenUrl || "");
     const headerLines = Object.entries(config.headers).map(([k, v]) => `${k}: ${v}`).join("\n");
     setHeadersText(headerLines);
     setRequestBody(config.body || "");
@@ -308,6 +350,7 @@ export default function ConnectionDialog({ open, onOpenChange, system, onDataLoa
                   <SelectItem value="bearer">Bearer Token</SelectItem>
                   <SelectItem value="basic">Basic Auth</SelectItem>
                   <SelectItem value="api-key">API Key</SelectItem>
+                  <SelectItem value="oauth-client">OAuth Client Credentials</SelectItem>
                 </SelectContent>
               </Select>
 
@@ -345,6 +388,32 @@ export default function ConnectionDialog({ open, onOpenChange, system, onDataLoa
                   onChange={(e) => setAuthValue(e.target.value)}
                   data-testid="input-auth-apikey"
                 />
+              )}
+              {authType === "oauth-client" && (
+                <div className="space-y-1.5">
+                  <Input
+                    placeholder="Token URL (e.g., https://auth.example.com/oauth/token)"
+                    value={tokenUrl}
+                    onChange={(e) => setTokenUrl(e.target.value)}
+                    data-testid="input-auth-token-url"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      placeholder="Client ID"
+                      value={clientId}
+                      onChange={(e) => setClientId(e.target.value)}
+                      data-testid="input-auth-client-id"
+                    />
+                    <Input
+                      type="password"
+                      placeholder="Client Secret"
+                      value={clientSecret}
+                      onChange={(e) => setClientSecret(e.target.value)}
+                      data-testid="input-auth-client-secret"
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground">Token will be fetched automatically before each request</p>
+                </div>
               )}
             </div>
 

@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -31,6 +32,8 @@ import {
   TriangleAlert,
   Plug,
   Network,
+  Upload,
+  FileUp,
 } from "lucide-react";
 import {
   systems,
@@ -66,7 +69,7 @@ export default function SimulationPage() {
   const [showMappingPanel, setShowMappingPanel] = useState(false);
   const [connectDialogOpen, setConnectDialogOpen] = useState(false);
   const [connectDialogSystem, setConnectDialogSystem] = useState<"sender" | "receiver">("sender");
-  const [customPayload, setCustomPayload] = useState<{ content: string; name: string } | null>(null);
+  const [customPayload, setCustomPayload] = useState<{ content: string; name: string; source: "system" | "paste" | "upload" } | null>(null);
   const [mwConnectOpen, setMwConnectOpen] = useState(false);
   const [mwConnectionConfig, setMwConnectionConfig] = useState<MiddlewareConnectionConfig | null>(null);
   const [selectedInterfaceId, setSelectedInterfaceId] = useState("");
@@ -98,15 +101,42 @@ export default function SimulationPage() {
     setConnectDialogOpen(true);
   }, []);
 
+  const [showPastePanel, setShowPastePanel] = useState(false);
+  const [pasteContent, setPasteContent] = useState("");
+
   const handleDataLoaded = useCallback((payload: string, connectionName: string) => {
     if (connectDialogSystem === "sender") {
-      setCustomPayload({ content: payload, name: connectionName });
+      setCustomPayload({ content: payload, name: connectionName, source: "system" });
       setSelectedPayloadId("custom-payload");
     } else {
       setReceiverConnectionName(connectionName);
       toast({ title: "Receiver connected", description: `Connected to ${connectionName}. Simulation will target this endpoint.` });
     }
   }, [connectDialogSystem, toast]);
+
+  const handlePastePayload = useCallback(() => {
+    if (!pasteContent.trim()) return;
+    setCustomPayload({ content: pasteContent, name: "Pasted Payload", source: "paste" });
+    setSelectedPayloadId("custom-payload");
+    setPasteContent("");
+    setShowPastePanel(false);
+    toast({ title: "Payload loaded", description: `Custom payload (${pasteContent.length.toLocaleString()} chars) ready for simulation.` });
+  }, [pasteContent, toast]);
+
+  const handleFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const content = ev.target?.result as string;
+      if (!content) return;
+      setCustomPayload({ content, name: file.name, source: "upload" });
+      setSelectedPayloadId("custom-payload");
+      toast({ title: "File loaded", description: `${file.name} (${content.length.toLocaleString()} chars) ready for simulation.` });
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  }, [toast]);
 
   useEffect(() => {
     cancelRef.current = true;
@@ -120,7 +150,7 @@ export default function SimulationPage() {
     if (pendingTestPayloadRef.current) {
       const pending = pendingTestPayloadRef.current;
       pendingTestPayloadRef.current = null;
-      setCustomPayload({ content: pending.content, name: pending.name });
+      setCustomPayload({ content: pending.content, name: pending.name, source: "system" });
       setSelectedPayloadId("custom-payload");
     } else {
       setSelectedPayloadId("");
@@ -710,7 +740,7 @@ export default function SimulationPage() {
                 )}
                 <div className="h-6 w-px bg-border mx-1" />
                 <Button
-                  variant={selectedPayloadId === "custom-payload" ? "default" : "outline"}
+                  variant={selectedPayloadId === "custom-payload" && customPayload?.source === "system" ? "default" : "outline"}
                   size="sm"
                   onClick={() => handleOpenConnect("sender")}
                   data-testid="button-connect-sender"
@@ -718,7 +748,42 @@ export default function SimulationPage() {
                   <Plug className="w-4 h-4 mr-1.5" />
                   Load from System
                 </Button>
+                <label>
+                  <input type="file" className="hidden" accept=".xml,.json,.txt,.csv,.yaml,.yml" onChange={handleFileUpload} data-testid="input-upload-payload" />
+                  <Button variant="outline" size="sm" asChild>
+                    <span data-testid="button-upload-payload"><Upload className="w-4 h-4 mr-1.5" /> Upload File</span>
+                  </Button>
+                </label>
+                <Button
+                  variant={showPastePanel ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setShowPastePanel((v) => !v)}
+                  data-testid="button-paste-payload"
+                >
+                  <FileUp className="w-4 h-4 mr-1.5" />
+                  Paste
+                </Button>
               </div>
+              {showPastePanel && (
+                <div className="mt-2 space-y-2">
+                  <Textarea
+                    placeholder="Paste your XML, JSON, or any payload here..."
+                    value={pasteContent}
+                    onChange={(e) => setPasteContent(e.target.value)}
+                    rows={4}
+                    className="font-mono text-xs"
+                    data-testid="textarea-paste-payload"
+                  />
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" onClick={handlePastePayload} disabled={!pasteContent.trim()} data-testid="button-use-pasted">
+                      Use Payload
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => { setShowPastePanel(false); setPasteContent(""); }}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              )}
               {selectedPayload && selectedPayloadId !== "custom-payload" && (
                 <p className="text-xs text-muted-foreground mt-1.5">
                   {selectedPayload.description} ({selectedPayload.messageType})

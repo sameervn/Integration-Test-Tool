@@ -43,9 +43,12 @@ type MigrationTab = "erp" | "middleware";
 interface ConnectionState {
   url: string;
   method: string;
-  authType: "none" | "basic" | "bearer" | "api-key";
+  authType: "none" | "basic" | "bearer" | "api-key" | "oauth-client";
   authValue: string;
   authUser: string;
+  clientId: string;
+  clientSecret: string;
+  tokenUrl: string;
   headers: string;
   body: string;
   connected: boolean;
@@ -79,6 +82,9 @@ const defaultConnection = (): ConnectionState => ({
   authType: "none",
   authValue: "",
   authUser: "",
+  clientId: "",
+  clientSecret: "",
+  tokenUrl: "",
   headers: "",
   body: "",
   connected: false,
@@ -161,6 +167,7 @@ function ConnectionPanel({
               <SelectItem value="bearer">Bearer Token</SelectItem>
               <SelectItem value="basic">Basic Auth</SelectItem>
               <SelectItem value="api-key">API Key</SelectItem>
+              <SelectItem value="oauth-client">OAuth Client Credentials</SelectItem>
             </SelectContent>
           </Select>
           {connection.authType === "bearer" && (
@@ -174,6 +181,16 @@ function ConnectionPanel({
           )}
           {connection.authType === "api-key" && (
             <Input type="password" placeholder="API Key..." value={connection.authValue} onChange={(e) => onChange({ authValue: e.target.value })} className="mt-1" data-testid={`${testId}-input-apikey`} />
+          )}
+          {connection.authType === "oauth-client" && (
+            <div className="space-y-1.5 mt-1">
+              <Input placeholder="Token URL (e.g., https://auth.example.com/oauth/token)" value={connection.tokenUrl} onChange={(e) => onChange({ tokenUrl: e.target.value })} data-testid={`${testId}-input-token-url`} />
+              <div className="grid grid-cols-2 gap-2">
+                <Input placeholder="Client ID" value={connection.clientId} onChange={(e) => onChange({ clientId: e.target.value })} data-testid={`${testId}-input-client-id`} />
+                <Input type="password" placeholder="Client Secret" value={connection.clientSecret} onChange={(e) => onChange({ clientSecret: e.target.value })} data-testid={`${testId}-input-client-secret`} />
+              </div>
+              <p className="text-[10px] text-muted-foreground">Token will be fetched automatically before each request</p>
+            </div>
           )}
         </div>
 
@@ -199,7 +216,33 @@ function ConnectionPanel({
   );
 }
 
-function buildHeaders(conn: ConnectionState, format: string): Record<string, string> {
+async function fetchOAuthToken(tokenUrl: string, clientId: string, clientSecret: string): Promise<string> {
+  const resp = await fetch("/api/proxy", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      url: tokenUrl,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Authorization": `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
+      },
+      body: "grant_type=client_credentials",
+      timeout: 10000,
+    }),
+  });
+  const data = await resp.json();
+  if (data.error) throw new Error(data.error);
+  try {
+    const parsed = JSON.parse(data.body);
+    if (parsed.access_token) return parsed.access_token;
+    throw new Error("No access_token in response");
+  } catch {
+    throw new Error("Failed to parse OAuth token response");
+  }
+}
+
+async function buildHeaders(conn: ConnectionState, format: string): Promise<Record<string, string>> {
   const h: Record<string, string> = {};
   if (conn.headers.trim()) {
     for (const line of conn.headers.split("\n")) {
@@ -210,6 +253,10 @@ function buildHeaders(conn: ConnectionState, format: string): Record<string, str
   if (conn.authType === "bearer" && conn.authValue) h["Authorization"] = `Bearer ${conn.authValue}`;
   else if (conn.authType === "basic" && conn.authUser && conn.authValue) h["Authorization"] = `Basic ${btoa(`${conn.authUser}:${conn.authValue}`)}`;
   else if (conn.authType === "api-key" && conn.authValue) h["X-API-Key"] = conn.authValue;
+  else if (conn.authType === "oauth-client" && conn.clientId && conn.clientSecret && conn.tokenUrl) {
+    const token = await fetchOAuthToken(conn.tokenUrl, conn.clientId, conn.clientSecret);
+    h["Authorization"] = `Bearer ${token}`;
+  }
   if (!h["Content-Type"]) h["Content-Type"] = format === "xml" ? "application/xml" : "application/json";
   if (!h["Accept"]) h["Accept"] = format === "xml" ? "application/xml, text/xml" : "application/json";
   return h;
@@ -217,10 +264,11 @@ function buildHeaders(conn: ConnectionState, format: string): Record<string, str
 
 async function testConnection(conn: ConnectionState): Promise<{ success: boolean; message: string }> {
   try {
+    const hdrs = await buildHeaders(conn, "json");
     const resp = await fetch("/api/proxy/test", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: conn.url.trim(), method: conn.method, headers: buildHeaders(conn, "json"), timeout: 10000 }),
+      body: JSON.stringify({ url: conn.url.trim(), method: conn.method, headers: hdrs, timeout: 10000 }),
     });
     const data = await resp.json();
     if (data.success) return { success: true, message: `Connected — ${data.status} ${data.statusText} (${data.elapsed}ms)` };
@@ -231,10 +279,11 @@ async function testConnection(conn: ConnectionState): Promise<{ success: boolean
 }
 
 async function fetchMessages(conn: ConnectionState, format: string): Promise<string> {
+  const hdrs = await buildHeaders(conn, format);
   const resp = await fetch("/api/proxy", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url: conn.url.trim(), method: conn.method, headers: buildHeaders(conn, format), body: conn.body || undefined, timeout: 15000 }),
+    body: JSON.stringify({ url: conn.url.trim(), method: conn.method, headers: hdrs, body: conn.body || undefined, timeout: 15000 }),
   });
   const data = await resp.json();
   if (data.error) throw new Error(data.error);
@@ -247,10 +296,11 @@ async function fetchMessages(conn: ConnectionState, format: string): Promise<str
 
 async function replayMessage(conn: ConnectionState, payload: string, format: string): Promise<{ success: boolean; message: string; elapsed: number }> {
   try {
+    const hdrs = await buildHeaders(conn, format);
     const resp = await fetch("/api/proxy", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: conn.url.trim(), method: "POST", headers: buildHeaders(conn, format), body: payload, timeout: 15000 }),
+      body: JSON.stringify({ url: conn.url.trim(), method: "POST", headers: hdrs, body: payload, timeout: 15000 }),
     });
     const data = await resp.json();
     if (data.error) return { success: false, message: data.error, elapsed: data.elapsed || 0 };
