@@ -742,23 +742,37 @@ async function fetchCpiPayloadFromSource(
         addLog({ level: "debug", message: `No exact match, using first entry: ${match.Id || match.EntryId}` });
       }
 
-      const entryId = match.Id || match.id || match.EntryId;
       const storeName = match.DataStoreName || match.StoreName || "";
 
-      if (entryId) {
-        const valuePath = `/api/v1/DataStoreEntries('${entryId}')/$value`;
-        addLog({ level: "debug", message: `Fetching DataStore entry value...`, detail: `GET ${valuePath}` });
-        try {
-          const binData = await proxyGetBinary(baseUrl, valuePath, headers);
-          const content = await tryUnzip(binData.base64);
-          if (content && content.trim().length > 0) {
-            addLog({ level: "success", message: `Payload from DataStore "${storeName}" (${content.length.toLocaleString()} chars)`, detail: `Type: ${binData.contentType}, Size: ${binData.size} bytes` });
-            return content;
-          }
-        } catch (binErr: any) {
-          addLog({ level: "debug", message: `DataStore $value binary failed: ${binErr.message}` });
+      const metaUri = match.__metadata?.uri || match.__metadata?.id || "";
+      let valuePath = "";
+      if (metaUri && metaUri.includes("/api/v1/")) {
+        valuePath = "/api/v1/" + metaUri.split("/api/v1/")[1] + "/$value";
+      } else {
+        const entryId = match.Id || match.id || match.EntryId;
+        const dsName = match.DataStoreName || "";
+        const iFlow = match.IntegrationFlow || "";
+        const dsType = match.Type || "";
+        valuePath = `/api/v1/DataStoreEntries(Id='${entryId}',DataStoreName='${dsName}',IntegrationFlow='${iFlow}',Type='${dsType}')/$value`;
+      }
+
+      addLog({ level: "debug", message: `Fetching DataStore entry value...`, detail: `GET ${valuePath}` });
+      try {
+        const binData = await proxyGetBinary(baseUrl, valuePath, headers);
+        const content = await tryUnzip(binData.base64);
+        if (content && content.trim().length > 0) {
+          addLog({ level: "success", message: `Payload from DataStore "${storeName}" (${content.length.toLocaleString()} chars)`, detail: `Type: ${binData.contentType}, Size: ${binData.size} bytes` });
+          return content;
+        }
+      } catch (binErr: any) {
+        addLog({ level: "debug", message: `DataStore $value binary failed: ${binErr.message}` });
+        let entityPath = "";
+        if (metaUri && metaUri.includes("/api/v1/")) {
+          entityPath = "/api/v1/" + metaUri.split("/api/v1/")[1] + "?$format=json";
+        }
+        if (entityPath) {
           try {
-            const textResult = await proxyRequest(baseUrl, `/api/v1/DataStoreEntries('${entryId}')?$format=json`, reqHeaders);
+            const textResult = await proxyRequest(baseUrl, entityPath, reqHeaders);
             const textJson = JSON.parse(textResult.body);
             const d = textJson?.d || textJson;
             const body = d?.Body || d?.Payload || d?.body || d?.payload;
@@ -892,6 +906,7 @@ export default function MigrationPage() {
   const [customEndpoint, setCustomEndpoint] = useState("");
   const [iflowSearch, setIflowSearch] = useState("");
 
+  const [sendContentType, setSendContentType] = useState("auto");
   const [isSending, setIsSending] = useState(false);
   const [sendResult, setSendResult] = useState<{ success: boolean; status: number; body: string; elapsed: number } | null>(null);
 
@@ -1103,16 +1118,16 @@ export default function MigrationPage() {
               const name = ep.Name || ep.name || "";
               const entryPoints = ep.EntryPoints?.results || ep.EntryPoints || ep.entryPoints || [];
               for (const ep2 of (Array.isArray(entryPoints) ? entryPoints : [])) {
-                const url = ep2.Url || ep2.url || "";
-                if (url && url.includes("/http/")) {
-                  const httpPath = "/http/" + url.split("/http/")[1];
-                  endpointMap[name] = httpPath;
+                const epUrl = ep2.Url || ep2.url || "";
+                if (epUrl && (epUrl.includes("/http/") || epUrl.startsWith("https://"))) {
+                  endpointMap[name] = epUrl;
+                  addLog({ level: "debug", message: `Endpoint: ${name} → ${epUrl}` });
                 }
               }
               if (!endpointMap[name]) {
-                const url = ep.Url || ep.url || "";
-                if (url && url.includes("/http/")) {
-                  endpointMap[name] = "/http/" + url.split("/http/")[1];
+                const epUrl = ep.Url || ep.url || "";
+                if (epUrl && (epUrl.includes("/http/") || epUrl.startsWith("https://"))) {
+                  endpointMap[name] = epUrl;
                 }
               }
             }
@@ -1160,32 +1175,36 @@ export default function MigrationPage() {
     setSelectedIFlow(iflow.id);
     if (iflow.endpointUrl) {
       setCustomEndpoint(iflow.endpointUrl);
-      addLog({ level: "info", message: `Selected: ${iflow.name}`, detail: `Endpoint: ${iflow.endpointUrl}` });
+      addLog({ level: "info", message: `Selected: ${iflow.name}`, detail: `Full runtime URL: ${iflow.endpointUrl}` });
     } else {
       const suggestedPath = targetPlatform.sendEndpointPattern.replace("{endpoint}", iflow.id);
       setCustomEndpoint(suggestedPath);
-      addLog({ level: "info", message: `Selected: ${iflow.name}`, detail: `Suggested path: ${suggestedPath} (verify this matches your iFlow's HTTP sender adapter address)` });
+      addLog({ level: "warn", message: `Selected: ${iflow.name} — no runtime endpoint found`, detail: `Suggested path: ${suggestedPath}`, fix: "No ServiceEndpoint mapping found. Enter the full runtime URL manually (note: SAP CPI runtime uses a different host with -rt suffix, e.g., https://xxx-rt.cfapps.../http/your_endpoint)." });
     }
   }, [targetPlatform, addLog]);
 
   const handleSendToTarget = useCallback(async () => {
     if (!payloadContent.trim()) { toast({ title: "No payload to send", variant: "destructive" }); return; }
     const endpoint = customEndpoint.trim();
-    if (!endpoint) { toast({ title: "Enter the target endpoint path", variant: "destructive" }); return; }
+    if (!endpoint) { toast({ title: "Enter the target endpoint URL or path", variant: "destructive" }); return; }
 
     setIsSending(true);
     setSendResult(null);
-    const contentType = payloadContent.trim().startsWith("<") ? "application/xml" : "application/json";
-    addLog({ level: "info", message: `Sending to target...`, detail: `${targetConn.baseUrl}${endpoint} (${contentType}, ${payloadContent.length} chars)` });
+    const ct = sendContentType === "auto" ? (payloadContent.trim().startsWith("<") ? "application/xml" : "application/json") : sendContentType;
+    const isFullUrl = endpoint.startsWith("https://") || endpoint.startsWith("http://");
+    const sendBaseUrl = isFullUrl ? "" : targetConn.baseUrl;
+    const sendPath = isFullUrl ? endpoint : endpoint;
+    const displayUrl = isFullUrl ? endpoint : `${targetConn.baseUrl}${endpoint}`;
+    addLog({ level: "info", message: `Sending to target...`, detail: `${displayUrl} (${ct}, ${payloadContent.length} chars)` });
 
     try {
       const headers = await getAuthHeaders(targetConn);
 
       let result: any;
       if (targetPlatformId === "sap-cpi") {
-        result = await proxySendWithCsrf(targetConn.baseUrl, endpoint, payloadContent, headers, contentType, addLog);
+        result = await proxySendWithCsrf(sendBaseUrl, sendPath, payloadContent, headers, ct, addLog);
       } else {
-        result = await proxySend(targetConn.baseUrl, endpoint, payloadContent, headers, contentType);
+        result = await proxySend(sendBaseUrl, sendPath, payloadContent, headers, ct);
       }
 
       const success = result.status >= 200 && result.status < 300;
@@ -1208,7 +1227,7 @@ export default function MigrationPage() {
       addLog({ level: "error", message: `Send error: ${err.message}` });
     }
     setIsSending(false);
-  }, [payloadContent, customEndpoint, targetConn, targetPlatformId, addLog, toast]);
+  }, [payloadContent, customEndpoint, targetConn, targetPlatformId, sendContentType, addLog, toast]);
 
   const handleFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1438,18 +1457,42 @@ export default function MigrationPage() {
               </ScrollArea>
             )}
             <div className="mt-3 space-y-1.5">
-              <Label className="text-xs">Target Endpoint Path</Label>
-              <Input placeholder={targetPlatform.sendEndpointPattern} value={customEndpoint} onChange={(e) => setCustomEndpoint(e.target.value)} className="font-mono text-xs" data-testid="input-custom-endpoint" />
+              <Label className="text-xs">Target Endpoint URL</Label>
+              <Input
+                placeholder={targetPlatformId === "sap-cpi" ? "https://xxx-rt.cfapps.../http/your_endpoint" : targetPlatform.sendEndpointPattern}
+                value={customEndpoint}
+                onChange={(e) => setCustomEndpoint(e.target.value)}
+                className="font-mono text-xs"
+                data-testid="input-custom-endpoint"
+              />
               <p className="text-[10px] text-muted-foreground">
-                {targetPlatformId === "sap-cpi" ? "Must match the Address in your iFlow's HTTP Sender Adapter (e.g., /http/your_endpoint)" : `Pattern: ${targetPlatform.sendEndpointPattern}`}
-                {" · "}Full URL: {targetConn.baseUrl || "https://..."}{customEndpoint || "..."}
+                {targetPlatformId === "sap-cpi"
+                  ? "Use the full runtime URL from ServiceEndpoints (with -rt host), or enter full URL like: https://xxx-rt.cfapps.../http/your_endpoint"
+                  : `Pattern: ${targetPlatform.sendEndpointPattern}`}
+                {customEndpoint && !customEndpoint.startsWith("https://") && <span> · Full URL: {targetConn.baseUrl || "https://..."}{customEndpoint}</span>}
               </p>
             </div>
           </Card>
 
-          <div className="flex items-center justify-between">
-            <div className="text-xs text-muted-foreground">
-              {payloadContent ? `Payload: ${payloadContent.length.toLocaleString()} chars` : "No payload"} · Target: {customEndpoint || "not set"}
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="text-xs text-muted-foreground">
+                {payloadContent ? `Payload: ${payloadContent.length.toLocaleString()} chars` : "No payload"}
+              </div>
+              <Select value={sendContentType} onValueChange={setSendContentType}>
+                <SelectTrigger className="w-[200px] h-7 text-xs" data-testid="select-content-type">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto">Content-Type: Auto-detect</SelectItem>
+                  <SelectItem value="application/xml">application/xml</SelectItem>
+                  <SelectItem value="application/json">application/json</SelectItem>
+                  <SelectItem value="text/xml">text/xml</SelectItem>
+                  <SelectItem value="text/plain">text/plain</SelectItem>
+                  <SelectItem value="application/x-www-form-urlencoded">x-www-form-urlencoded</SelectItem>
+                  <SelectItem value="multipart/form-data">multipart/form-data</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <Button onClick={handleSendToTarget} disabled={isSending || !payloadContent.trim() || !customEndpoint.trim()} data-testid="button-send-to-target">
               {isSending ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Send className="w-4 h-4 mr-1.5" />}
