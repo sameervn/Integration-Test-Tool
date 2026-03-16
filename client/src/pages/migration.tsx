@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
+import { useLocation } from "wouter";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -154,6 +155,7 @@ interface TenantConnection {
 
 interface MessageLog {
   messageGuid: string;
+  correlationId?: string;
   integrationFlowName: string;
   status: string;
   logStart: string;
@@ -708,7 +710,7 @@ function ConsolePanel({ logs, onClear }: { logs: ConsoleEntry[]; onClear: () => 
   );
 }
 
-const SAP_CPI_PAYLOAD_SOURCES_ORDER = ["MessageStoreEntries", "Attachments", "DataStoreEntries"] as const;
+const SAP_CPI_PAYLOAD_SOURCES_ORDER = ["Attachments", "MessageStoreEntries", "DataStoreEntries"] as const;
 
 async function fetchCpiPayloadFromSource(
   baseUrl: string,
@@ -729,17 +731,30 @@ async function fetchCpiPayloadFromSource(
       addLog({ level: "debug", message: `DataStoreEntries: ${entries.length} total entries`, detail: entries.length > 0 ? `First entry keys: ${Object.keys(entries[0]).filter(k => k !== "__metadata").join(", ")}` : "No entries" });
       if (entries.length === 0) return null;
 
-      let match = entries.find((e: any) => e.MessageId === messageGuid || e.Id === messageGuid);
+      let match = entries.find((e: any) => e.MessageId === messageGuid);
+      if (!match) {
+        match = entries.find((e: any) => e.Id === messageGuid);
+      }
+      if (!match && selectedMsg?.correlationId) {
+        match = entries.find((e: any) => e.MessageId === selectedMsg.correlationId);
+        if (match) addLog({ level: "debug", message: `Matched DataStore entry by CorrelationId: ${selectedMsg.correlationId}` });
+      }
       if (!match && selectedMsg?.integrationFlowName) {
-        match = entries.find((e: any) =>
-          (e.IntegrationFlow || "").toLowerCase().includes(selectedMsg.integrationFlowName.toLowerCase()) ||
+        const iflowMatches = entries.filter((e: any) =>
+          (e.IntegrationFlow || "").toLowerCase() === selectedMsg.integrationFlowName.toLowerCase() ||
           (e.DataStoreName || "").toLowerCase().includes(selectedMsg.integrationFlowName.toLowerCase())
         );
-        if (match) addLog({ level: "debug", message: `Matched DataStore entry by iFlow name: ${match.DataStoreName || match.IntegrationFlow}` });
+        if (iflowMatches.length === 1) {
+          match = iflowMatches[0];
+          addLog({ level: "debug", message: `Matched single DataStore entry by iFlow name: ${match.DataStoreName || match.IntegrationFlow}` });
+        } else if (iflowMatches.length > 1) {
+          addLog({ level: "warn", message: `${iflowMatches.length} DataStore entries match iFlow "${selectedMsg.integrationFlowName}" — cannot determine which belongs to selected message`, fix: "Try selecting a message that has TRACE level or Attachments for a more reliable payload fetch." });
+          return null;
+        }
       }
       if (!match) {
-        match = entries[0];
-        addLog({ level: "debug", message: `No exact match, using first entry: ${match.Id || match.EntryId}` });
+        addLog({ level: "warn", message: `No DataStore entry matches selected message ${messageGuid}`, detail: `Available MessageIds: ${entries.slice(0, 5).map((e: any) => e.MessageId || "?").join(", ")}${entries.length > 5 ? "..." : ""}` });
+        return null;
       }
 
       const storeName = match.DataStoreName || match.StoreName || "";
@@ -819,47 +834,52 @@ async function fetchCpiPayloadFromSource(
 
     for (const entry of entries) {
       const entryId = entry.Id || entry.id || entry.MessageStoreId || entry.AttachmentId;
-      if (!entryId && entry.__metadata?.uri) {
-        const uri = entry.__metadata.uri;
-        addLog({ level: "debug", message: `Using __metadata.uri for entry`, detail: uri });
-        const relPath = uri.includes("/api/v1/") ? "/api/v1/" + uri.split("/api/v1/")[1] : uri;
-        try {
-          const binData = await proxyGetBinary(baseUrl, relPath + "/$value", headers);
-          const content = await tryUnzip(binData.base64);
-          if (content && content.trim().length > 0) {
-            addLog({ level: "success", message: `Payload from ${source} via metadata URI (${content.length} chars)` });
-            return content;
-          }
-        } catch { /* try next entry */ }
-        continue;
-      }
-
-      if (!entryId) continue;
+      const entryName = entry.Name || entry.name || entryId || "unknown";
 
       let valuePath = "";
-      if (source === "Attachments") valuePath = `/api/v1/Attachments('${entryId}')/$value`;
-      else valuePath = `/api/v1/MessageStoreEntries('${entryId}')/$value`;
+      if (source === "Attachments") {
+        const mediaSrc = entry.__metadata?.media_src || "";
+        if (mediaSrc && mediaSrc.includes("/api/v1/")) {
+          valuePath = "/api/v1/" + mediaSrc.split("/api/v1/")[1];
+        } else if (entryId) {
+          valuePath = `/api/v1/MessageProcessingLogAttachments('${entryId}')/$value`;
+        } else if (entry.__metadata?.uri) {
+          const uri = entry.__metadata.uri;
+          valuePath = (uri.includes("/api/v1/") ? "/api/v1/" + uri.split("/api/v1/")[1] : uri) + "/$value";
+        }
+      } else {
+        if (entryId) {
+          valuePath = `/api/v1/MessageStoreEntries('${entryId}')/$value`;
+        } else if (entry.__metadata?.uri) {
+          const uri = entry.__metadata.uri;
+          valuePath = (uri.includes("/api/v1/") ? "/api/v1/" + uri.split("/api/v1/")[1] : uri) + "/$value";
+        }
+      }
 
-      addLog({ level: "debug", message: `Downloading payload: ${valuePath}` });
+      if (!valuePath) continue;
+
+      addLog({ level: "debug", message: `Downloading ${source}: "${entryName}"`, detail: `GET ${valuePath}` });
       try {
         const binData = await proxyGetBinary(baseUrl, valuePath, headers);
         addLog({ level: "debug", message: `Binary: ${binData.size} bytes, type: ${binData.contentType}` });
         const content = await tryUnzip(binData.base64);
         if (content && content.trim().length > 0) {
-          addLog({ level: "success", message: `Payload from ${source} (${content.length.toLocaleString()} chars)`, detail: `Entry: ${entryId}, Type: ${binData.contentType}` });
+          addLog({ level: "success", message: `Payload from ${source} "${entryName}" (${content.length.toLocaleString()} chars)`, detail: `Type: ${binData.contentType}${entry.PayloadSize ? `, Reported size: ${entry.PayloadSize} bytes` : ""}` });
           return content;
         }
-        addLog({ level: "debug", message: `${source}/${entryId}: empty after decode` });
+        addLog({ level: "debug", message: `${source}/"${entryName}": empty after decode` });
       } catch (binErr: any) {
-        addLog({ level: "debug", message: `Binary failed for ${entryId}: ${binErr.message}` });
+        addLog({ level: "debug", message: `Binary failed for "${entryName}": ${binErr.message}` });
         try {
-          const entityPath = source === "Attachments" ? `/api/v1/Attachments('${entryId}')?$format=json` : `/api/v1/MessageStoreEntries('${entryId}')?$format=json`;
+          const entityPath = source === "Attachments"
+            ? `/api/v1/MessageProcessingLogAttachments('${entryId}')?$format=json`
+            : `/api/v1/MessageStoreEntries('${entryId}')?$format=json`;
           const textResult = await proxyRequest(baseUrl, entityPath, reqHeaders);
           const textJson = JSON.parse(textResult.body);
           const d = textJson?.d || textJson;
           const body = d?.Body || d?.Payload || d?.MessagePayload || d?.body;
           if (body && body.length > 0) {
-            addLog({ level: "success", message: `Payload from ${source}/${entryId} via JSON (${body.length} chars)` });
+            addLog({ level: "success", message: `Payload from ${source}/"${entryName}" via JSON (${body.length} chars)` });
             return body;
           }
           addLog({ level: "debug", message: `JSON entity fields: ${Object.keys(d || {}).filter(k => k !== "__metadata").join(", ")}` });
@@ -880,6 +900,7 @@ async function fetchCpiPayloadFromSource(
 
 export default function MigrationPage() {
   const { toast } = useToast();
+  const [, navigate] = useLocation();
 
   const [sourcePlatformId, setSourcePlatformId] = useState("sap-cpi");
   const [targetPlatformId, setTargetPlatformId] = useState("sap-cpi");
@@ -909,6 +930,7 @@ export default function MigrationPage() {
   const [sendContentType, setSendContentType] = useState("auto");
   const [isSending, setIsSending] = useState(false);
   const [sendResult, setSendResult] = useState<{ success: boolean; status: number; body: string; elapsed: number } | null>(null);
+  const [targetResponsePayload, setTargetResponsePayload] = useState("");
 
   const [consoleLogs, setConsoleLogs] = useState<ConsoleEntry[]>([]);
   const addLog = useCallback((entry: Omit<ConsoleEntry, "timestamp">) => {
@@ -953,6 +975,7 @@ export default function MigrationPage() {
         const results = json?.d?.results || json?.value || [];
         parsed = results.map((r: any) => ({
           messageGuid: r.MessageGuid || "",
+          correlationId: r.CorrelationId || "",
           integrationFlowName: r.IntegrationFlowName || "",
           status: r.Status || "",
           logLevel: r.LogLevel || "",
@@ -1190,6 +1213,7 @@ export default function MigrationPage() {
 
     setIsSending(true);
     setSendResult(null);
+    setTargetResponsePayload("");
     const ct = sendContentType === "auto" ? (payloadContent.trim().startsWith("<") ? "application/xml" : "application/json") : sendContentType;
     const isFullUrl = endpoint.startsWith("https://") || endpoint.startsWith("http://");
     const sendBaseUrl = isFullUrl ? "" : targetConn.baseUrl;
@@ -1208,9 +1232,13 @@ export default function MigrationPage() {
       }
 
       const success = result.status >= 200 && result.status < 300;
-      setSendResult({ success, status: result.status, body: result.body || "", elapsed: result.elapsed });
+      const responseBody = result.body || "";
+      setSendResult({ success, status: result.status, body: responseBody, elapsed: result.elapsed });
+      if (responseBody.trim()) {
+        setTargetResponsePayload(responseBody);
+      }
       if (success) {
-        addLog({ level: "success", message: `Sent — HTTP ${result.status} (${result.elapsed}ms)`, detail: result.body ? result.body.slice(0, 300) : undefined });
+        addLog({ level: "success", message: `Sent — HTTP ${result.status} (${result.elapsed}ms)`, detail: responseBody ? responseBody.slice(0, 300) : undefined });
       } else {
         addLog({
           level: "error",
@@ -1512,6 +1540,28 @@ export default function MigrationPage() {
                 <ScrollArea className="max-h-[150px] border rounded-md">
                   <pre className="p-2 text-xs font-mono whitespace-pre-wrap break-all">{sendResult.body.slice(0, 2000)}</pre>
                 </ScrollArea>
+              )}
+              {payloadContent && targetResponsePayload && (
+                <div className="mt-3 pt-3 border-t">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      const isXml = payloadContent.trim().startsWith("<") || targetResponsePayload.trim().startsWith("<");
+                      sessionStorage.setItem("compare-left", payloadContent);
+                      sessionStorage.setItem("compare-right", targetResponsePayload);
+                      sessionStorage.setItem("compare-format", isXml ? "xml" : "json");
+                      navigate("/compare");
+                    }}
+                    data-testid="button-compare-payloads"
+                  >
+                    <ArrowRightLeft className="w-3.5 h-3.5 mr-1.5" />
+                    Compare Source vs Target Payload
+                  </Button>
+                  <p className="text-[10px] text-muted-foreground mt-1">
+                    Opens the Compare tab with source payload (left) and target response (right)
+                  </p>
+                </div>
               )}
             </Card>
           )}

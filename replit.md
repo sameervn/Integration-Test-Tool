@@ -99,17 +99,21 @@ An enterprise integration test tool for payload comparison, test case generation
   - Table view with Message ID, iFlow Name, Status, Timestamp, select action
   - Handles SAP `/Date()` timestamp format
 - **Payload Fetch**: downloads payload from selected message via configurable source
-  - SAP CPI sources: PersistedMessages, TraceMessages, Attachments, MessageStoreEntries
+  - SAP CPI sources (tried in order): Attachments, MessageStoreEntries, DataStoreEntries
+  - Attachments: uses `MessageProcessingLogAttachments` entity set with `__metadata.media_src` for reliable downloads
+  - DataStoreEntries: strict matching by MessageId, CorrelationId, or unique iFlow name — never returns unrelated entries
   - Binary payload support: auto-detects ZIP/GZIP, decompresses via JSZip or DecompressionStream
   - Backend `/api/proxy/binary` route returns base64-encoded binary responses
   - Payload viewer with edit mode toggle, copy button
   - Manual paste and file upload alternatives
 - **Target iFlows**: fetches deployed iFlows/endpoints from target tenant
-  - SAP CPI: `/api/v1/IntegrationDesigntimeArtifacts`
-  - Search/filter iFlows, select for replay, or enter custom endpoint
+  - SAP CPI: `/api/v1/IntegrationRuntimeArtifacts` with ServiceEndpoints for full runtime URLs (with `-rt` host)
+  - Search/filter iFlows, select for replay, or enter custom endpoint (full URL or path)
 - **Send to Target**: POSTs payload to selected iFlow endpoint on target tenant
-  - Auto-detects content type (XML/JSON)
+  - Content-Type selector: auto-detect, application/xml, application/json, text/xml, text/plain, x-www-form-urlencoded, multipart/form-data
   - Shows HTTP status, response body, elapsed time
+  - Captures target response payload for comparison
+  - **Compare Source vs Target Payload** button: navigates to Compare page with source payload (left) and target response (right) via sessionStorage
 - **Console Panel**: real-time log of all operations with timestamps
   - Levels: info, success, error, warn, debug
   - Error entries include suggested fixes (auth issues, 404s, missing trace config, etc.)
