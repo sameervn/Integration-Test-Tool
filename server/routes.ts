@@ -63,7 +63,7 @@ export async function registerRoutes(
         return res.status(400).json({ error: urlError });
       }
 
-      const allowedMethods = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+      const allowedMethods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
       const httpMethod = (method || "GET").toUpperCase();
       if (!allowedMethods.includes(httpMethod)) {
         return res.status(400).json({ error: `Invalid method: ${httpMethod}` });
@@ -78,7 +78,7 @@ export async function registerRoutes(
         signal: AbortSignal.timeout(Math.min(timeout || 15000, 30000)),
       };
 
-      if (httpMethod !== "GET" && httpMethod !== "DELETE" && body) {
+      if (httpMethod !== "GET" && httpMethod !== "HEAD" && httpMethod !== "DELETE" && body) {
         fetchOptions.body = typeof body === "string" ? body : JSON.stringify(body);
       }
 
@@ -94,10 +94,22 @@ export async function registerRoutes(
         responseHeaders[key] = value;
       });
 
+      const setCookies: string[] = [];
+      try {
+        const rawCookies = response.headers.getSetCookie?.() || [];
+        for (const c of rawCookies) {
+          setCookies.push(c);
+        }
+      } catch {
+        const sc = response.headers.get("set-cookie");
+        if (sc) setCookies.push(sc);
+      }
+
       res.json({
         status: response.status,
         statusText: response.statusText,
         headers: responseHeaders,
+        setCookies,
         body: responseBody,
         contentType,
         elapsed,

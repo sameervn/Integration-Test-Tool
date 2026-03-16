@@ -63,9 +63,9 @@ const MIDDLEWARE_PLATFORMS: MiddlewarePlatform[] = [
     name: "SAP CPI / Integration Suite",
     messagesApi: "/api/v1/MessageProcessingLogs?$orderby=LogEnd desc&$top=50&$format=json",
     messagesApiHelp: "OData: /api/v1/MessageProcessingLogs — MessageGuid, IntegrationFlowName, Status, LogStart, LogEnd",
-    payloadSources: ["All (try all sources)", "PersistedMessages", "Attachments", "MessageStoreEntries", "DataStoreEntries"],
+    payloadSources: ["All (try all sources)", "MessageStoreEntries", "Attachments", "DataStoreEntries"],
     iflowsApi: "/api/v1/IntegrationRuntimeArtifacts?$format=json",
-    iflowsApiHelp: "OData: /api/v1/IntegrationRuntimeArtifacts — lists deployed runtime artifacts (Id, Name, Version, Type)",
+    iflowsApiHelp: "OData: /api/v1/IntegrationRuntimeArtifacts — deployed runtime artifacts",
     sendEndpointPattern: "/http/{endpoint}",
     authTypes: ["basic", "oauth-client"],
     defaultAuthType: "basic",
@@ -158,6 +158,7 @@ interface MessageLog {
   status: string;
   logStart: string;
   logEnd: string;
+  logLevel: string;
   sender: string;
   receiver: string;
   customStatus?: string;
@@ -171,7 +172,7 @@ interface IFlowEntry {
   version?: string;
   type?: string;
   deployedOn?: string;
-  endpoint?: string;
+  endpointUrl?: string;
 }
 
 interface ConsoleEntry {
@@ -252,8 +253,20 @@ async function proxyRequest(baseUrl: string, path: string, headers: Record<strin
   });
   const data = await resp.json();
   if (data.error) throw new Error(data.error);
-  if (data.status >= 400) throw new Error(`HTTP ${data.status} ${data.statusText || ""}: ${(data.body || "").slice(0, 500)}`);
-  return { body: data.body, status: data.status, statusText: data.statusText, contentType: data.contentType, headers: data.headers, elapsed: data.elapsed };
+  if (data.status >= 400) throw new Error(`HTTP ${data.status}: ${(data.body || "").slice(0, 500)}`);
+  return { body: data.body, status: data.status, statusText: data.statusText, contentType: data.contentType, headers: data.headers, setCookies: data.setCookies, elapsed: data.elapsed };
+}
+
+function parseCookiesForHeader(setCookies: string[]): string {
+  if (!setCookies || setCookies.length === 0) return "";
+  const cookieParts: string[] = [];
+  for (const sc of setCookies) {
+    const nameValue = sc.split(";")[0].trim();
+    if (nameValue && nameValue.includes("=")) {
+      cookieParts.push(nameValue);
+    }
+  }
+  return cookieParts.join("; ");
 }
 
 async function proxySendWithCsrf(
@@ -266,45 +279,70 @@ async function proxySendWithCsrf(
 ): Promise<any> {
   const url = baseUrl.replace(/\/+$/, "") + path;
 
-  addLog({ level: "debug", message: "Step 1: Fetching CSRF token...", detail: `GET ${url} with X-CSRF-Token: Fetch` });
-  const csrfResp = await fetch("/api/proxy", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      url,
-      method: "GET",
-      headers: { ...headers, "X-CSRF-Token": "Fetch", "Accept": "application/json" },
-      timeout: 15000,
-    }),
-  });
-  const csrfData = await csrfResp.json();
+  addLog({ level: "info", message: "Step 1: Fetching CSRF token...", detail: `HEAD ${url}` });
 
   let csrfToken = "";
-  let cookies = "";
-  if (csrfData.headers) {
-    csrfToken = csrfData.headers["x-csrf-token"] || csrfData.headers["X-CSRF-Token"] || csrfData.headers["X-Csrf-Token"] || "";
-    cookies = csrfData.headers["set-cookie"] || csrfData.headers["Set-Cookie"] || "";
+  let cookieHeader = "";
+
+  try {
+    const csrfResp = await fetch("/api/proxy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url,
+        method: "HEAD",
+        headers: { ...headers, "X-CSRF-Token": "Fetch" },
+        timeout: 15000,
+      }),
+    });
+    const csrfData = await csrfResp.json();
+
+    if (csrfData.error) {
+      addLog({ level: "warn", message: `CSRF fetch error: ${csrfData.error}`, fix: "Retrying with GET..." });
+      const csrfResp2 = await fetch("/api/proxy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url,
+          method: "GET",
+          headers: { ...headers, "X-CSRF-Token": "Fetch" },
+          timeout: 15000,
+        }),
+      });
+      const csrfData2 = await csrfResp2.json();
+      if (csrfData2.headers) {
+        csrfToken = csrfData2.headers["x-csrf-token"] || csrfData2.headers["X-CSRF-Token"] || "";
+      }
+      cookieHeader = parseCookiesForHeader(csrfData2.setCookies || []);
+    } else {
+      if (csrfData.headers) {
+        csrfToken = csrfData.headers["x-csrf-token"] || csrfData.headers["X-CSRF-Token"] || "";
+      }
+      cookieHeader = parseCookiesForHeader(csrfData.setCookies || []);
+    }
+  } catch (csrfErr: any) {
+    addLog({ level: "warn", message: `CSRF fetch failed: ${csrfErr.message}`, fix: "Will try POST without CSRF token." });
   }
 
   if (csrfToken && csrfToken !== "Required") {
-    addLog({ level: "debug", message: `CSRF token obtained: ${csrfToken.slice(0, 12)}...`, detail: `Cookies: ${cookies ? "present" : "none"}` });
+    addLog({ level: "success", message: `CSRF token obtained: ${csrfToken.slice(0, 16)}...`, detail: `Cookies: ${cookieHeader ? cookieHeader.slice(0, 60) + "..." : "none"}` });
   } else {
-    addLog({ level: "warn", message: "CSRF token not returned or marked 'Required'", detail: "Proceeding with POST anyway. If 403 persists, check CSRF protection settings." });
+    addLog({ level: "warn", message: `CSRF token not returned (got: "${csrfToken || "empty"}")`, fix: "Will try POST anyway. If 403 persists, check SAP CPI CSRF settings." });
   }
 
   const sendHeaders: Record<string, string> = {
     ...headers,
     "Content-Type": contentType,
-    "Accept": "application/json, application/xml, text/plain, */*",
+    "Accept": "*/*",
   };
   if (csrfToken && csrfToken !== "Required") {
     sendHeaders["X-CSRF-Token"] = csrfToken;
   }
-  if (cookies) {
-    sendHeaders["Cookie"] = cookies;
+  if (cookieHeader) {
+    sendHeaders["Cookie"] = cookieHeader;
   }
 
-  addLog({ level: "debug", message: "Step 2: Sending POST with CSRF token...", detail: `Headers: Authorization, Content-Type=${contentType}${csrfToken ? ", X-CSRF-Token" : ""}${cookies ? ", Cookie" : ""}` });
+  addLog({ level: "info", message: "Step 2: Sending POST with CSRF token + cookies...", detail: `X-CSRF-Token: ${csrfToken ? "present" : "missing"}, Cookie: ${cookieHeader ? "present" : "missing"}` });
 
   const resp = await fetch("/api/proxy", {
     method: "POST",
@@ -330,7 +368,7 @@ async function proxySend(baseUrl: string, path: string, payload: string, headers
     body: JSON.stringify({
       url,
       method: "POST",
-      headers: { ...headers, "Content-Type": contentType, "Accept": "application/json, application/xml, text/plain, */*" },
+      headers: { ...headers, "Content-Type": contentType, "Accept": "*/*" },
       body: payload,
       timeout: 30000,
     }),
@@ -349,7 +387,7 @@ async function proxyGetBinary(baseUrl: string, path: string, headers: Record<str
   });
   const data = await resp.json();
   if (data.error) throw new Error(data.error);
-  if (data.status >= 400) throw new Error(`HTTP ${data.status} ${data.statusText}`);
+  if (data.status >= 400) throw new Error(`HTTP ${data.status}`);
   return data;
 }
 
@@ -403,7 +441,7 @@ function formatTimestamp(ts: string): string {
 
 function statusBadgeVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
   const s = status?.toUpperCase() || "";
-  if (s === "COMPLETED" || s === "SUCCESS") return "default";
+  if (s === "COMPLETED" || s === "SUCCESS" || s === "STARTED") return "default";
   if (s === "FAILED" || s === "ERROR") return "destructive";
   return "secondary";
 }
@@ -454,12 +492,12 @@ function TenantConnectionPanel({
       });
       const data = await resp.json();
       if (data.success) {
-        onChange({ testing: false, testResult: { success: true, message: `Connected — ${data.status} (${data.elapsed}ms)` }, connected: true });
-        addLog({ level: "success", message: `${label} connected successfully`, detail: `HTTP ${data.status} in ${data.elapsed}ms` });
+        onChange({ testing: false, testResult: { success: true, message: `Connected — HTTP ${data.status} (${data.elapsed}ms)` }, connected: true });
+        addLog({ level: "success", message: `${label} connected`, detail: `HTTP ${data.status} in ${data.elapsed}ms` });
       } else {
         const msg = data.error || `HTTP ${data.status}`;
         onChange({ testing: false, testResult: { success: false, message: msg }, connected: false });
-        addLog({ level: "error", message: `${label} connection failed: ${msg}`, fix: msg.includes("401") || msg.includes("403") ? "Check credentials." : "Verify the base URL." });
+        addLog({ level: "error", message: `${label} failed: ${msg}` });
       }
     } catch (err: any) {
       onChange({ testing: false, testResult: { success: false, message: err.message }, connected: false });
@@ -470,15 +508,15 @@ function TenantConnectionPanel({
   const handleSave = useCallback(() => {
     if (!conn.savedName.trim()) { toast({ title: "Enter a connection name", variant: "destructive" }); return; }
     saveTenantConnection(conn.savedName, platformId, role, conn);
-    addLog({ level: "info", message: `Saved ${label} connection as "${conn.savedName}"` });
+    addLog({ level: "info", message: `Saved "${conn.savedName}"` });
     toast({ title: "Connection saved" });
-  }, [conn, platformId, role, label, addLog, toast]);
+  }, [conn, platformId, role, addLog, toast]);
 
   const handleLoad = useCallback(() => {
     const saved = loadTenantConnection(platformId, role);
-    if (saved) { onChange(saved); addLog({ level: "info", message: `Loaded saved ${label} connection` }); toast({ title: "Connection loaded" }); }
+    if (saved) { onChange(saved); addLog({ level: "info", message: `Loaded saved connection` }); toast({ title: "Connection loaded" }); }
     else toast({ title: "No saved connection found", variant: "destructive" });
-  }, [platformId, role, label, onChange, addLog, toast]);
+  }, [platformId, role, onChange, addLog, toast]);
 
   return (
     <Card className="p-4 space-y-3" data-testid={`panel-${role}-connection`}>
@@ -493,7 +531,6 @@ function TenantConnectionPanel({
           </Badge>
         )}
       </div>
-
       <div className="space-y-2">
         <div>
           <Label className="text-xs">Middleware Platform</Label>
@@ -508,13 +545,11 @@ function TenantConnectionPanel({
             </SelectContent>
           </Select>
         </div>
-
         <div className="flex gap-2">
           <Input placeholder="Connection Name" value={conn.savedName} onChange={(e) => onChange({ savedName: e.target.value })} className="flex-1" data-testid={`input-${role}-conn-name`} />
-          <Button variant="outline" size="sm" onClick={handleSave} data-testid={`button-${role}-save`}><Save className="w-3.5 h-3.5 mr-1" /> Save</Button>
-          <Button variant="outline" size="sm" onClick={handleLoad} data-testid={`button-${role}-load`}><Download className="w-3.5 h-3.5 mr-1" /> Load</Button>
+          <Button variant="outline" size="sm" onClick={handleSave}><Save className="w-3.5 h-3.5 mr-1" /> Save</Button>
+          <Button variant="outline" size="sm" onClick={handleLoad}><Download className="w-3.5 h-3.5 mr-1" /> Load</Button>
         </div>
-
         <div>
           <Label className="text-xs">Tenant Base URL</Label>
           <Input
@@ -525,7 +560,6 @@ function TenantConnectionPanel({
             data-testid={`input-${role}-base-url`}
           />
         </div>
-
         <div>
           <Label className="text-xs">Authentication</Label>
           <Select value={conn.authType} onValueChange={(v: TenantConnection["authType"]) => onChange({ authType: v })}>
@@ -534,7 +568,7 @@ function TenantConnectionPanel({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="none">No Auth</SelectItem>
-              <SelectItem value="basic">Basic Auth (Username/Password)</SelectItem>
+              <SelectItem value="basic">Basic Auth</SelectItem>
               <SelectItem value="bearer">Bearer Token</SelectItem>
               <SelectItem value="api-key">API Key</SelectItem>
               <SelectItem value="oauth-client">OAuth Client Credentials</SelectItem>
@@ -562,14 +596,12 @@ function TenantConnectionPanel({
             </div>
           )}
         </div>
-
         {conn.testResult && (
           <div className={`flex items-center gap-2 text-xs px-2.5 py-1.5 rounded-md ${conn.testResult.success ? "bg-green-500/10 text-green-700 dark:text-green-400" : "bg-destructive/10 text-destructive"}`}>
             {conn.testResult.success ? <CheckCircle2 className="w-3 h-3 flex-shrink-0" /> : <XCircle className="w-3 h-3 flex-shrink-0" />}
             <span className="truncate">{conn.testResult.message}</span>
           </div>
         )}
-
         <Button variant="secondary" size="sm" onClick={handleTest} disabled={conn.testing || !conn.baseUrl.trim()} data-testid={`button-${role}-test`}>
           {conn.testing ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <Plug className="w-3.5 h-3.5 mr-1" />}
           Test Connection
@@ -580,44 +612,30 @@ function TenantConnectionPanel({
 }
 
 function ConsolePanel({ logs, onClear }: { logs: ConsoleEntry[]; onClear: () => void }) {
-  const [consoleHeight, setConsoleHeight] = useState(250);
+  const [consoleHeight, setConsoleHeight] = useState(300);
   const [isExpanded, setIsExpanded] = useState(false);
   const dragRef = useRef<{ startY: number; startH: number } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
   }, [logs]);
 
   const handleDragStart = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     dragRef.current = { startY: e.clientY, startH: consoleHeight };
-
     const handleMove = (ev: MouseEvent) => {
       if (!dragRef.current) return;
-      const delta = dragRef.current.startY - ev.clientY;
-      const newH = Math.max(100, Math.min(800, dragRef.current.startH + delta));
-      setConsoleHeight(newH);
+      setConsoleHeight(Math.max(100, Math.min(800, dragRef.current.startH + (dragRef.current.startY - ev.clientY))));
     };
-    const handleUp = () => {
-      dragRef.current = null;
-      window.removeEventListener("mousemove", handleMove);
-      window.removeEventListener("mouseup", handleUp);
-    };
+    const handleUp = () => { dragRef.current = null; window.removeEventListener("mousemove", handleMove); window.removeEventListener("mouseup", handleUp); };
     window.addEventListener("mousemove", handleMove);
     window.addEventListener("mouseup", handleUp);
   }, [consoleHeight]);
 
   const toggleExpand = useCallback(() => {
-    if (isExpanded) {
-      setConsoleHeight(250);
-      setIsExpanded(false);
-    } else {
-      setConsoleHeight(600);
-      setIsExpanded(true);
-    }
+    setConsoleHeight(isExpanded ? 300 : 600);
+    setIsExpanded(!isExpanded);
   }, [isExpanded]);
 
   const levelIcon = (level: ConsoleEntry["level"]) => {
@@ -640,14 +658,9 @@ function ConsolePanel({ logs, onClear }: { logs: ConsoleEntry[]; onClear: () => 
 
   return (
     <Card className="p-0 overflow-hidden" data-testid="panel-console">
-      <div
-        className="flex items-center justify-center cursor-ns-resize hover:bg-muted/50 transition-colors border-b select-none"
-        onMouseDown={handleDragStart}
-        data-testid="console-drag-handle"
-      >
+      <div className="flex items-center justify-center cursor-ns-resize hover:bg-muted/50 transition-colors border-b select-none" onMouseDown={handleDragStart} data-testid="console-drag-handle">
         <GripHorizontal className="w-4 h-4 text-muted-foreground/50 my-1" />
       </div>
-
       <div className="flex items-center justify-between px-3 py-2 border-b bg-muted/20">
         <div className="flex items-center gap-2">
           <Terminal className="w-4 h-4 text-muted-foreground" />
@@ -663,13 +676,7 @@ function ConsolePanel({ logs, onClear }: { logs: ConsoleEntry[]; onClear: () => 
           </Button>
         </div>
       </div>
-
-      <div
-        ref={scrollRef}
-        className="overflow-y-auto p-2"
-        style={{ height: `${consoleHeight}px` }}
-        data-testid="console-scroll-area"
-      >
+      <div ref={scrollRef} className="overflow-y-auto p-2" style={{ height: `${consoleHeight}px` }} data-testid="console-scroll-area">
         {logs.length === 0 ? (
           <p className="text-xs text-muted-foreground text-center py-4">No console output yet.</p>
         ) : (
@@ -701,7 +708,7 @@ function ConsolePanel({ logs, onClear }: { logs: ConsoleEntry[]; onClear: () => 
   );
 }
 
-const SAP_CPI_PAYLOAD_SOURCES_ORDER = ["PersistedMessages", "Attachments", "MessageStoreEntries", "DataStoreEntries"] as const;
+const SAP_CPI_PAYLOAD_SOURCES_ORDER = ["MessageStoreEntries", "Attachments", "DataStoreEntries"] as const;
 
 async function fetchCpiPayloadFromSource(
   baseUrl: string,
@@ -714,12 +721,12 @@ async function fetchCpiPayloadFromSource(
   const reqHeaders = { ...headers, "Accept": "application/json" };
 
   if (source === "DataStoreEntries") {
-    addLog({ level: "debug", message: "Trying DataStoreEntries (global data stores)...", detail: "/api/v1/DataStoreEntries?$format=json&$top=20&$orderby=DueAt desc" });
+    addLog({ level: "debug", message: "Trying DataStoreEntries (global data stores)...", detail: "GET /api/v1/DataStoreEntries?$format=json" });
     try {
-      const result = await proxyRequest(baseUrl, "/api/v1/DataStoreEntries?$format=json&$top=20&$orderby=DueAt desc", reqHeaders);
+      const result = await proxyRequest(baseUrl, "/api/v1/DataStoreEntries?$format=json", reqHeaders);
       const json = JSON.parse(result.body);
       const entries = json?.d?.results || json?.value || [];
-      addLog({ level: "debug", message: `DataStoreEntries: found ${entries.length} entries total` });
+      addLog({ level: "debug", message: `DataStoreEntries: ${entries.length} total entries`, detail: entries.length > 0 ? `First entry keys: ${Object.keys(entries[0]).filter(k => k !== "__metadata").join(", ")}` : "No entries" });
       if (entries.length === 0) return null;
 
       let match = entries.find((e: any) => e.MessageId === messageGuid || e.Id === messageGuid);
@@ -728,22 +735,41 @@ async function fetchCpiPayloadFromSource(
           (e.IntegrationFlow || "").toLowerCase().includes(selectedMsg.integrationFlowName.toLowerCase()) ||
           (e.DataStoreName || "").toLowerCase().includes(selectedMsg.integrationFlowName.toLowerCase())
         );
+        if (match) addLog({ level: "debug", message: `Matched DataStore entry by iFlow name: ${match.DataStoreName || match.IntegrationFlow}` });
       }
-      if (!match) match = entries[0];
+      if (!match) {
+        match = entries[0];
+        addLog({ level: "debug", message: `No exact match, using first entry: ${match.Id || match.EntryId}` });
+      }
 
-      const entryId = match.Id || match.id;
+      const entryId = match.Id || match.id || match.EntryId;
       const storeName = match.DataStoreName || match.StoreName || "";
+
       if (entryId) {
-        addLog({ level: "debug", message: `DataStore entry: ${entryId} (store: ${storeName})`, detail: `Fetching $value...` });
+        const valuePath = `/api/v1/DataStoreEntries('${entryId}')/$value`;
+        addLog({ level: "debug", message: `Fetching DataStore entry value...`, detail: `GET ${valuePath}` });
         try {
-          const binData = await proxyGetBinary(baseUrl, `/api/v1/DataStoreEntries('${entryId}')/$value`, headers);
+          const binData = await proxyGetBinary(baseUrl, valuePath, headers);
           const content = await tryUnzip(binData.base64);
           if (content && content.trim().length > 0) {
             addLog({ level: "success", message: `Payload from DataStore "${storeName}" (${content.length.toLocaleString()} chars)`, detail: `Type: ${binData.contentType}, Size: ${binData.size} bytes` });
             return content;
           }
         } catch (binErr: any) {
-          addLog({ level: "debug", message: `DataStore $value failed: ${binErr.message}` });
+          addLog({ level: "debug", message: `DataStore $value binary failed: ${binErr.message}` });
+          try {
+            const textResult = await proxyRequest(baseUrl, `/api/v1/DataStoreEntries('${entryId}')?$format=json`, reqHeaders);
+            const textJson = JSON.parse(textResult.body);
+            const d = textJson?.d || textJson;
+            const body = d?.Body || d?.Payload || d?.body || d?.payload;
+            if (body && body.length > 0) {
+              addLog({ level: "success", message: `Payload from DataStore via JSON (${body.length} chars)` });
+              return body;
+            }
+            addLog({ level: "debug", message: `DataStore JSON entity fields: ${Object.keys(d || {}).filter(k => k !== "__metadata").join(", ")}` });
+          } catch (jsonErr: any) {
+            addLog({ level: "debug", message: `DataStore JSON fallback failed: ${jsonErr.message}` });
+          }
         }
       }
     } catch (err: any) {
@@ -754,98 +780,86 @@ async function fetchCpiPayloadFromSource(
 
   let listPath = "";
   switch (source) {
-    case "PersistedMessages":
-      listPath = `/api/v1/MessageProcessingLogs('${messageGuid}')/PersistedMessages?$format=json`;
-      break;
     case "Attachments":
       listPath = `/api/v1/MessageProcessingLogs('${messageGuid}')/Attachments?$format=json`;
       break;
     case "MessageStoreEntries":
+    default:
       listPath = `/api/v1/MessageProcessingLogs('${messageGuid}')/MessageStoreEntries?$format=json`;
       break;
-    default:
-      listPath = `/api/v1/MessageProcessingLogs('${messageGuid}')/${source}?$format=json`;
   }
 
   addLog({ level: "debug", message: `Trying ${source}...`, detail: `GET ${listPath}` });
   try {
     const result = await proxyRequest(baseUrl, listPath, reqHeaders);
-    addLog({ level: "debug", message: `${source} response: HTTP ${result.status}, ${result.body.length} chars` });
-
     const json = JSON.parse(result.body);
     const entries = json?.d?.results || json?.value || [];
-    addLog({ level: "debug", message: `${source}: ${entries.length} entries found`, detail: entries.length > 0 ? `First entry keys: ${Object.keys(entries[0]).join(", ")}` : "Empty result set" });
+    addLog({ level: "debug", message: `${source}: ${entries.length} entries found`, detail: entries.length > 0 ? `First entry keys: ${Object.keys(entries[0]).filter(k => k !== "__metadata").join(", ")}` : "Empty" });
 
-    if (entries.length === 0) return null;
+    if (entries.length === 0) {
+      if (source === "MessageStoreEntries") {
+        addLog({ level: "debug", message: `MessageStoreEntries empty — this means trace/persist data is not available for this message`, fix: selectedMsg?.logLevel === "INFO" ? "Message LogLevel is INFO. Enable TRACE on the iFlow in SAP CPI to capture message payloads." : undefined });
+      }
+      return null;
+    }
 
-    const first = entries[0];
-    const entryId = first.Id || first.id || first.MessageStoreId || first.PersistedMessageId || first.AttachmentId;
+    for (const entry of entries) {
+      const entryId = entry.Id || entry.id || entry.MessageStoreId || entry.AttachmentId;
+      if (!entryId && entry.__metadata?.uri) {
+        const uri = entry.__metadata.uri;
+        addLog({ level: "debug", message: `Using __metadata.uri for entry`, detail: uri });
+        const relPath = uri.includes("/api/v1/") ? "/api/v1/" + uri.split("/api/v1/")[1] : uri;
+        try {
+          const binData = await proxyGetBinary(baseUrl, relPath + "/$value", headers);
+          const content = await tryUnzip(binData.base64);
+          if (content && content.trim().length > 0) {
+            addLog({ level: "success", message: `Payload from ${source} via metadata URI (${content.length} chars)` });
+            return content;
+          }
+        } catch { /* try next entry */ }
+        continue;
+      }
 
-    if (entryId) {
+      if (!entryId) continue;
+
       let valuePath = "";
-      if (source === "PersistedMessages") valuePath = `/api/v1/PersistedMessages('${entryId}')/$value`;
-      else if (source === "Attachments") valuePath = `/api/v1/Attachments('${entryId}')/$value`;
+      if (source === "Attachments") valuePath = `/api/v1/Attachments('${entryId}')/$value`;
       else valuePath = `/api/v1/MessageStoreEntries('${entryId}')/$value`;
 
       addLog({ level: "debug", message: `Downloading payload: ${valuePath}` });
       try {
         const binData = await proxyGetBinary(baseUrl, valuePath, headers);
-        addLog({ level: "debug", message: `Binary response: ${binData.size} bytes, type: ${binData.contentType}` });
+        addLog({ level: "debug", message: `Binary: ${binData.size} bytes, type: ${binData.contentType}` });
         const content = await tryUnzip(binData.base64);
         if (content && content.trim().length > 0) {
-          addLog({ level: "success", message: `Payload from ${source} (${content.length.toLocaleString()} chars)`, detail: `Type: ${binData.contentType}, Size: ${binData.size} bytes` });
+          addLog({ level: "success", message: `Payload from ${source} (${content.length.toLocaleString()} chars)`, detail: `Entry: ${entryId}, Type: ${binData.contentType}` });
           return content;
-        } else {
-          addLog({ level: "debug", message: `${source}: binary content was empty after decode` });
         }
+        addLog({ level: "debug", message: `${source}/${entryId}: empty after decode` });
       } catch (binErr: any) {
-        addLog({ level: "debug", message: `Binary $value failed for ${source}: ${binErr.message}`, detail: "Trying JSON fallback..." });
+        addLog({ level: "debug", message: `Binary failed for ${entryId}: ${binErr.message}` });
         try {
-          const jsonPath = source === "PersistedMessages" ? `/api/v1/PersistedMessages('${entryId}')?$format=json`
-            : source === "Attachments" ? `/api/v1/Attachments('${entryId}')?$format=json`
-            : `/api/v1/MessageStoreEntries('${entryId}')?$format=json`;
-          const textResult = await proxyRequest(baseUrl, jsonPath, reqHeaders);
+          const entityPath = source === "Attachments" ? `/api/v1/Attachments('${entryId}')?$format=json` : `/api/v1/MessageStoreEntries('${entryId}')?$format=json`;
+          const textResult = await proxyRequest(baseUrl, entityPath, reqHeaders);
           const textJson = JSON.parse(textResult.body);
           const d = textJson?.d || textJson;
-          const body = d?.Body || d?.Payload || d?.MessagePayload || d?.body || d?.payload;
+          const body = d?.Body || d?.Payload || d?.MessagePayload || d?.body;
           if (body && body.length > 0) {
-            addLog({ level: "success", message: `Payload from ${source} via JSON (${body.length} chars)` });
+            addLog({ level: "success", message: `Payload from ${source}/${entryId} via JSON (${body.length} chars)` });
             return body;
           }
-          addLog({ level: "debug", message: `${source}: JSON entity had no Body/Payload field`, detail: `Available fields: ${Object.keys(d || {}).join(", ")}` });
-        } catch (jsonErr: any) {
-          addLog({ level: "debug", message: `${source} JSON fallback also failed: ${jsonErr.message}` });
-        }
-      }
-    } else if (first.__metadata?.uri) {
-      const uri = first.__metadata.uri;
-      addLog({ level: "debug", message: `No entry ID found, trying __metadata.uri`, detail: uri });
-      const relPath = uri.includes("/api/v1/") ? "/api/v1/" + uri.split("/api/v1/")[1] : uri;
-      try {
-        const binData = await proxyGetBinary(baseUrl, relPath + "/$value", headers);
-        const content = await tryUnzip(binData.base64);
-        if (content && content.trim().length > 0) {
-          addLog({ level: "success", message: `Payload from ${source} via metadata URI (${content.length} chars)` });
-          return content;
-        }
-      } catch (uriErr: any) {
-        addLog({ level: "debug", message: `Metadata URI $value failed: ${uriErr.message}` });
+          addLog({ level: "debug", message: `JSON entity fields: ${Object.keys(d || {}).filter(k => k !== "__metadata").join(", ")}` });
+        } catch { /* try next entry */ }
       }
     }
 
-    const inlineBody = first.Body || first.body || first.Payload || first.payload || first.MessagePayload;
-    if (inlineBody && inlineBody.length > 0) {
-      addLog({ level: "success", message: `Inline payload from ${source} (${inlineBody.length} chars)` });
-      return inlineBody;
-    }
-
-    if (first.Properties || first.headers || first.Headers) {
-      const serialized = JSON.stringify(first, null, 2);
-      addLog({ level: "warn", message: `${source}: No payload body found, returning raw entry (${serialized.length} chars)`, detail: "The entry exists but has no Body/Payload field." });
-      return serialized;
+    const firstBody = entries[0].Body || entries[0].body || entries[0].Payload || entries[0].payload;
+    if (firstBody && firstBody.length > 0) {
+      addLog({ level: "success", message: `Inline payload from ${source} (${firstBody.length} chars)` });
+      return firstBody;
     }
   } catch (err: any) {
-    addLog({ level: "debug", message: `${source} failed: ${err.message}`, detail: err.message.includes("404") ? "Navigation property may not exist for this message" : undefined });
+    addLog({ level: "debug", message: `${source} failed: ${err.message}`, detail: err.message.includes("404") ? `Navigation property '${source}' may not exist` : undefined });
   }
   return null;
 }
@@ -895,7 +909,7 @@ export default function MigrationPage() {
     const plat = MIDDLEWARE_PLATFORMS.find((p) => p.id === id)!;
     setPayloadSource(plat.payloadSources[0]);
     setSourceConn((c) => ({ ...defaultTenantConnection(), authType: (plat.defaultAuthType || "basic") as TenantConnection["authType"], savedName: c.savedName }));
-    addLog({ level: "info", message: `Source platform changed to ${plat.name}` });
+    addLog({ level: "info", message: `Source platform: ${plat.name}` });
   }, [addLog]);
 
   const handleTargetPlatformChange = useCallback((id: string) => {
@@ -905,18 +919,17 @@ export default function MigrationPage() {
     setCustomEndpoint("");
     const plat = MIDDLEWARE_PLATFORMS.find((p) => p.id === id)!;
     setTargetConn((c) => ({ ...defaultTenantConnection(), authType: (plat.defaultAuthType || "basic") as TenantConnection["authType"], savedName: c.savedName }));
-    addLog({ level: "info", message: `Target platform changed to ${plat.name}` });
+    addLog({ level: "info", message: `Target platform: ${plat.name}` });
   }, [addLog]);
 
   const handleFetchMessages = useCallback(async () => {
     if (!sourceConn.baseUrl.trim()) { toast({ title: "Source URL required", variant: "destructive" }); return; }
     setIsFetchingMessages(true);
-    addLog({ level: "info", message: `Fetching messages from ${sourcePlatform.name}...`, detail: `API: ${sourcePlatform.messagesApi}` });
+    addLog({ level: "info", message: `Fetching messages from ${sourcePlatform.name}...`, detail: sourcePlatform.messagesApi });
     try {
       const headers = await getAuthHeaders(sourceConn);
       const method = sourcePlatform.messagesMethod || "GET";
       const result = await proxyRequest(sourceConn.baseUrl, sourcePlatform.messagesApi, { ...headers, "Accept": "application/json" }, method, sourcePlatform.messagesBody);
-      addLog({ level: "debug", message: `Response (${result.elapsed}ms)`, detail: `Status: ${result.status}, ${result.body.length} chars` });
 
       let parsed: MessageLog[] = [];
       const json = JSON.parse(result.body);
@@ -927,6 +940,7 @@ export default function MigrationPage() {
           messageGuid: r.MessageGuid || "",
           integrationFlowName: r.IntegrationFlowName || "",
           status: r.Status || "",
+          logLevel: r.LogLevel || "",
           logStart: r.LogStart ? (typeof r.LogStart === "string" && r.LogStart.includes("/Date(") ? new Date(parseInt(r.LogStart.replace(/\/Date\((\d+)\)\//, "$1"))).toISOString() : r.LogStart) : "",
           logEnd: r.LogEnd ? (typeof r.LogEnd === "string" && r.LogEnd.includes("/Date(") ? new Date(parseInt(r.LogEnd.replace(/\/Date\((\d+)\)\//, "$1"))).toISOString() : r.LogEnd) : "",
           sender: r.Sender || "",
@@ -938,9 +952,10 @@ export default function MigrationPage() {
       } else {
         const items = json?.results || json?.data || json?.value || json?.items || (Array.isArray(json) ? json : []);
         parsed = items.map((r: any) => ({
-          messageGuid: r.messageId || r.executionId || r.id || r.MessageGuid || "",
-          integrationFlowName: r.flowName || r.processName || r.name || r.IntegrationFlowName || "",
+          messageGuid: r.messageId || r.executionId || r.id || "",
+          integrationFlowName: r.flowName || r.processName || r.name || "",
           status: r.status || r.Status || "",
+          logLevel: r.logLevel || "",
           logStart: r.timestamp || r.executionTime || r.startTime || "",
           logEnd: r.endTime || "",
           sender: r.sender || "",
@@ -950,9 +965,16 @@ export default function MigrationPage() {
       }
       setMessages(parsed);
       addLog({ level: "success", message: `Loaded ${parsed.length} message(s)` });
-      if (parsed.length === 0) addLog({ level: "warn", message: "No messages found", fix: sourcePlatform.messagesApiHelp });
+
+      if (sourcePlatformId === "sap-cpi") {
+        const traceMsgs = parsed.filter((m) => m.logLevel === "TRACE");
+        const infoMsgs = parsed.filter((m) => m.logLevel === "INFO");
+        if (traceMsgs.length === 0 && infoMsgs.length > 0) {
+          addLog({ level: "warn", message: `All ${infoMsgs.length} messages have LogLevel=INFO (no TRACE)`, fix: "Enable TRACE on the iFlow in SAP CPI Monitor to capture message payloads in MessageStoreEntries." });
+        }
+      }
     } catch (err: any) {
-      addLog({ level: "error", message: `Fetch failed: ${err.message}`, fix: err.message.includes("401") ? "Check credentials." : err.message.includes("404") ? sourcePlatform.messagesApiHelp : "Check base URL and API path." });
+      addLog({ level: "error", message: `Fetch failed: ${err.message}` });
       toast({ title: "Failed to fetch messages", description: err.message, variant: "destructive" });
     }
     setIsFetchingMessages(false);
@@ -971,10 +993,12 @@ export default function MigrationPage() {
       const isAll = payloadSource.startsWith("All");
 
       if (sourcePlatformId === "sap-cpi") {
+        addLog({ level: "info", message: `Fetching payload for message: ${selectedMessageGuid}`, detail: selectedMsg ? `iFlow: ${selectedMsg.integrationFlowName}, LogLevel: ${selectedMsg.logLevel || "unknown"}` : undefined });
+
         if (isAll) {
-          addLog({ level: "info", message: `Searching ALL payload sources for message ${selectedMessageGuid.slice(0, 16)}...`, detail: `Order: ${SAP_CPI_PAYLOAD_SOURCES_ORDER.join(" → ")}` });
+          addLog({ level: "info", message: `Searching all sources: ${SAP_CPI_PAYLOAD_SOURCES_ORDER.join(" → ")}` });
           for (const src of SAP_CPI_PAYLOAD_SOURCES_ORDER) {
-            addLog({ level: "info", message: `--- Trying source: ${src} ---` });
+            addLog({ level: "info", message: `--- ${src} ---` });
             const content = await fetchCpiPayloadFromSource(sourceConn.baseUrl, selectedMessageGuid, src, headers, addLog, selectedMsg);
             if (content) {
               setPayloadContent(content);
@@ -983,24 +1007,22 @@ export default function MigrationPage() {
               setIsFetchingPayload(false);
               return;
             }
-            addLog({ level: "warn", message: `${src}: No payload found, trying next source...` });
           }
           addLog({
             level: "error",
-            message: "No payload found in ANY source (PersistedMessages, Attachments, MessageStoreEntries, DataStoreEntries)",
-            fix: "Ensure at least one of these is configured: 1) Persist Message step in iFlow 2) Attachments created by iFlow 3) Data Store Write step 4) Trace enabled on iFlow. Check iFlow configuration in SAP CPI.",
+            message: "No payload found in any source",
+            fix: `Checked: ${SAP_CPI_PAYLOAD_SOURCES_ORDER.join(", ")}. Ensure: 1) TRACE is enabled on iFlow (for MessageStoreEntries) 2) iFlow has Data Store Write step (for DataStoreEntries) 3) iFlow creates Attachments. Current message LogLevel: ${selectedMsg?.logLevel || "unknown"}.`,
           });
-          toast({ title: "No payload found", description: "Searched all 4 sources — none had payload data.", variant: "destructive" });
+          toast({ title: "No payload found", description: "Searched all sources.", variant: "destructive" });
         } else {
-          const actualSource = payloadSource.startsWith("All") ? "PersistedMessages" : payloadSource;
-          addLog({ level: "info", message: `Fetching payload from ${actualSource}...`, detail: `Message: ${selectedMessageGuid}` });
-          const content = await fetchCpiPayloadFromSource(sourceConn.baseUrl, selectedMessageGuid, actualSource, headers, addLog, selectedMsg);
+          addLog({ level: "info", message: `Fetching from ${payloadSource}...` });
+          const content = await fetchCpiPayloadFromSource(sourceConn.baseUrl, selectedMessageGuid, payloadSource, headers, addLog, selectedMsg);
           if (content) {
             setPayloadContent(content);
-            setPayloadFoundFrom(actualSource);
+            setPayloadFoundFrom(payloadSource);
           } else {
-            addLog({ level: "error", message: `No payload in ${actualSource}`, fix: `Try "All (try all sources)" to search all available payload sources.` });
-            toast({ title: "No payload found", description: `Try "All (try all sources)".`, variant: "destructive" });
+            addLog({ level: "error", message: `No payload in ${payloadSource}`, fix: `Try "All (try all sources)".` });
+            toast({ title: "No payload found", variant: "destructive" });
           }
         }
       } else {
@@ -1009,7 +1031,7 @@ export default function MigrationPage() {
           const path = `/${src}/${selectedMessageGuid}`;
           addLog({ level: "debug", message: `Trying ${src}...`, detail: path });
           try {
-            const result = await proxyRequest(sourceConn.baseUrl, path, { ...headers, "Accept": "application/json, application/xml, */*" });
+            const result = await proxyRequest(sourceConn.baseUrl, path, { ...headers, "Accept": "*/*" });
             if (result.body && result.body.trim().length > 0) {
               setPayloadContent(result.body);
               setPayloadFoundFrom(src);
@@ -1021,12 +1043,12 @@ export default function MigrationPage() {
             addLog({ level: "debug", message: `${src} failed: ${err.message}` });
           }
         }
-        addLog({ level: "error", message: "No payload found", fix: "Verify the message has payload data available." });
+        addLog({ level: "error", message: "No payload found" });
         toast({ title: "No payload found", variant: "destructive" });
       }
     } catch (err: any) {
-      addLog({ level: "error", message: `Payload fetch error: ${err.message}`, fix: "Check credentials — OAuth token may have expired." });
-      toast({ title: "Error fetching payload", description: err.message, variant: "destructive" });
+      addLog({ level: "error", message: `Error: ${err.message}` });
+      toast({ title: "Error", description: err.message, variant: "destructive" });
     }
     setIsFetchingPayload(false);
   }, [selectedMessageGuid, sourceConn, sourcePlatformId, sourcePlatform, payloadSource, selectedMsg, addLog, toast]);
@@ -1042,52 +1064,73 @@ export default function MigrationPage() {
 
       if (targetPlatformId === "sap-cpi") {
         const apis = [
-          { path: "/api/v1/IntegrationRuntimeArtifacts?$format=json", label: "IntegrationRuntimeArtifacts (deployed)" },
-          { path: "/api/v1/IntegrationDesigntimeArtifacts?$format=json", label: "IntegrationDesigntimeArtifacts (designtime)" },
+          { path: "/api/v1/IntegrationRuntimeArtifacts?$format=json", label: "RuntimeArtifacts" },
+          { path: "/api/v1/IntegrationDesigntimeArtifacts?$format=json", label: "DesigntimeArtifacts" },
         ];
 
         for (const api of apis) {
           try {
-            addLog({ level: "info", message: `Trying ${api.label}...`, detail: `GET ${api.path}` });
+            addLog({ level: "info", message: `Trying ${api.label}...`, detail: api.path });
             const result = await proxyRequest(targetConn.baseUrl, api.path, { ...headers, "Accept": "application/json" });
-            addLog({ level: "debug", message: `Response: HTTP ${result.status}, ${result.body.length} chars` });
             const json = JSON.parse(result.body);
             const results = json?.d?.results || json?.value || [];
-            addLog({ level: "debug", message: `${api.label}: ${results.length} results` });
             if (results.length > 0) {
               entries = results.map((r: any) => ({
                 id: r.Id || r.id || "",
                 name: r.Name || r.name || r.Id || "",
                 version: r.Version || r.version || "",
                 type: r.Type || r.type || "",
-                deployedOn: r.DeployedOn || r.deployedOn || "",
+                deployedOn: r.DeployedOn || "",
               }));
               addLog({ level: "success", message: `Found ${entries.length} artifacts via ${api.label}` });
               break;
             }
           } catch (err: any) {
-            addLog({ level: "warn", message: `${api.label} failed: ${err.message}`, detail: err.message.includes("501") ? "501 = API not implemented (common for Designtime). Runtime is the correct endpoint for deployed flows." : undefined });
+            addLog({ level: "debug", message: `${api.label} failed: ${err.message}` });
           }
         }
 
-        if (entries.length === 0) {
-          addLog({ level: "warn", message: "No iFlows found via API. Trying ServiceEndpoints...", detail: "GET /api/v1/ServiceEndpoints?$format=json" });
+        if (entries.length > 0) {
+          addLog({ level: "info", message: "Fetching ServiceEndpoints for HTTP URLs..." });
           try {
-            const result = await proxyRequest(targetConn.baseUrl, "/api/v1/ServiceEndpoints?$format=json", { ...headers, "Accept": "application/json" });
-            const json = JSON.parse(result.body);
-            const results = json?.d?.results || json?.value || [];
-            if (results.length > 0) {
-              entries = results.map((r: any) => ({
-                id: r.Id || r.Name || r.Url || "",
-                name: r.Name || r.EntryPoints?.[0]?.Url || r.Id || "",
-                version: "",
-                type: "ServiceEndpoint",
-                endpoint: r.EntryPoints?.[0]?.Url || r.Url || "",
-              }));
-              addLog({ level: "success", message: `Found ${entries.length} service endpoints` });
+            const epResult = await proxyRequest(targetConn.baseUrl, "/api/v1/ServiceEndpoints?$format=json&$expand=EntryPoints", { ...headers, "Accept": "application/json" });
+            const epJson = JSON.parse(epResult.body);
+            const eps = epJson?.d?.results || epJson?.value || [];
+            addLog({ level: "debug", message: `ServiceEndpoints: ${eps.length} endpoints found` });
+
+            const endpointMap: Record<string, string> = {};
+            for (const ep of eps) {
+              const name = ep.Name || ep.name || "";
+              const entryPoints = ep.EntryPoints?.results || ep.EntryPoints || ep.entryPoints || [];
+              for (const ep2 of (Array.isArray(entryPoints) ? entryPoints : [])) {
+                const url = ep2.Url || ep2.url || "";
+                if (url && url.includes("/http/")) {
+                  const httpPath = "/http/" + url.split("/http/")[1];
+                  endpointMap[name] = httpPath;
+                }
+              }
+              if (!endpointMap[name]) {
+                const url = ep.Url || ep.url || "";
+                if (url && url.includes("/http/")) {
+                  endpointMap[name] = "/http/" + url.split("/http/")[1];
+                }
+              }
             }
-          } catch (seErr: any) {
-            addLog({ level: "debug", message: `ServiceEndpoints also failed: ${seErr.message}` });
+
+            for (const entry of entries) {
+              if (endpointMap[entry.id] || endpointMap[entry.name]) {
+                entry.endpointUrl = endpointMap[entry.id] || endpointMap[entry.name];
+              }
+            }
+
+            const withEndpoint = entries.filter((e) => e.endpointUrl);
+            if (withEndpoint.length > 0) {
+              addLog({ level: "success", message: `Mapped ${withEndpoint.length} iFlow(s) to HTTP endpoints` });
+            } else {
+              addLog({ level: "warn", message: "No HTTP endpoints found via ServiceEndpoints", fix: "iFlows may not have HTTP sender adapters, or use a custom path. Enter the endpoint manually." });
+            }
+          } catch (epErr: any) {
+            addLog({ level: "debug", message: `ServiceEndpoints failed: ${epErr.message}`, detail: "You can still enter the endpoint path manually." });
           }
         }
       } else {
@@ -1104,35 +1147,42 @@ export default function MigrationPage() {
       }
 
       setTargetIFlows(entries);
-      if (entries.length > 0) {
-        addLog({ level: "success", message: `Found ${entries.length} iFlow(s)/endpoint(s)` });
-      } else {
-        addLog({ level: "warn", message: "No iFlows found on target", fix: `Ensure artifacts are deployed. You can also enter a custom endpoint path directly (e.g., /http/your_endpoint).` });
-      }
+      if (entries.length > 0) addLog({ level: "success", message: `${entries.length} iFlow(s) loaded` });
+      else addLog({ level: "warn", message: "No iFlows found", fix: "Enter the endpoint path manually below." });
     } catch (err: any) {
-      addLog({ level: "error", message: `Failed: ${err.message}`, fix: "Check target connection credentials and URL." });
+      addLog({ level: "error", message: `Failed: ${err.message}` });
       toast({ title: "Failed to fetch iFlows", description: err.message, variant: "destructive" });
     }
     setIsFetchingIFlows(false);
   }, [targetConn, targetPlatform, targetPlatformId, addLog, toast]);
 
+  const handleSelectIFlow = useCallback((iflow: IFlowEntry) => {
+    setSelectedIFlow(iflow.id);
+    if (iflow.endpointUrl) {
+      setCustomEndpoint(iflow.endpointUrl);
+      addLog({ level: "info", message: `Selected: ${iflow.name}`, detail: `Endpoint: ${iflow.endpointUrl}` });
+    } else {
+      const suggestedPath = targetPlatform.sendEndpointPattern.replace("{endpoint}", iflow.id);
+      setCustomEndpoint(suggestedPath);
+      addLog({ level: "info", message: `Selected: ${iflow.name}`, detail: `Suggested path: ${suggestedPath} (verify this matches your iFlow's HTTP sender adapter address)` });
+    }
+  }, [targetPlatform, addLog]);
+
   const handleSendToTarget = useCallback(async () => {
     if (!payloadContent.trim()) { toast({ title: "No payload to send", variant: "destructive" }); return; }
-    const endpoint = customEndpoint.trim() || (selectedIFlow ? targetPlatform.sendEndpointPattern.replace("{endpoint}", selectedIFlow) : "");
-    if (!endpoint) { toast({ title: "Select a target iFlow or enter a custom endpoint", variant: "destructive" }); return; }
+    const endpoint = customEndpoint.trim();
+    if (!endpoint) { toast({ title: "Enter the target endpoint path", variant: "destructive" }); return; }
 
     setIsSending(true);
     setSendResult(null);
     const contentType = payloadContent.trim().startsWith("<") ? "application/xml" : "application/json";
-    addLog({ level: "info", message: `Sending payload to target...`, detail: `Endpoint: ${endpoint}, Type: ${contentType}, ${payloadContent.length} chars` });
+    addLog({ level: "info", message: `Sending to target...`, detail: `${targetConn.baseUrl}${endpoint} (${contentType}, ${payloadContent.length} chars)` });
 
     try {
       const headers = await getAuthHeaders(targetConn);
-      addLog({ level: "debug", message: `Auth: ${headers["Authorization"] ? headers["Authorization"].slice(0, 20) + "..." : "none"}` });
 
       let result: any;
       if (targetPlatformId === "sap-cpi") {
-        addLog({ level: "info", message: "Using SAP CPI CSRF token flow (Fetch → POST)..." });
         result = await proxySendWithCsrf(targetConn.baseUrl, endpoint, payloadContent, headers, contentType, addLog);
       } else {
         result = await proxySend(targetConn.baseUrl, endpoint, payloadContent, headers, contentType);
@@ -1145,21 +1195,20 @@ export default function MigrationPage() {
       } else {
         addLog({
           level: "error",
-          message: `Send failed — HTTP ${result.status}`,
+          message: `Failed — HTTP ${result.status}`,
           detail: result.body?.slice(0, 500),
-          fix: result.status === 403 ? "403 Forbidden even with CSRF: 1) Verify user has role ESBMessaging.send (not just read roles). 2) Check if the iFlow endpoint URL is correct (the HTTP adapter address in the iFlow). 3) Ensure the iFlow is deployed and running." :
-               result.status === 401 ? "Authentication failed. Token may have expired." :
-               result.status === 404 ? `Endpoint not found: ${endpoint}. Verify the iFlow is deployed and the HTTP sender adapter address matches this path.` :
-               result.status === 500 ? "Server error on target. Check the target iFlow logs." :
+          fix: result.status === 403 ? "403 Forbidden: 1) Verify user has ESBMessaging.send role 2) Verify the endpoint path matches the iFlow's HTTP sender adapter address 3) If using OAuth, check scope includes 'send'" :
+               result.status === 401 ? "Auth failed — token may have expired." :
+               result.status === 404 ? `Endpoint not found. The path '${endpoint}' must match the HTTP sender adapter Address in your iFlow exactly.` :
                "Check endpoint path and payload format.",
         });
       }
     } catch (err: any) {
       setSendResult({ success: false, status: 0, body: err.message, elapsed: 0 });
-      addLog({ level: "error", message: `Send error: ${err.message}`, fix: "Check network connectivity to target tenant." });
+      addLog({ level: "error", message: `Send error: ${err.message}` });
     }
     setIsSending(false);
-  }, [payloadContent, customEndpoint, selectedIFlow, targetConn, targetPlatform, targetPlatformId, addLog, toast]);
+  }, [payloadContent, customEndpoint, targetConn, targetPlatformId, addLog, toast]);
 
   const handleFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1186,7 +1235,7 @@ export default function MigrationPage() {
           <ArrowRightLeft className="w-5 h-5 text-muted-foreground" />
           <div>
             <h1 className="text-lg font-bold tracking-tight" data-testid="text-migration-title">Migration Test</h1>
-            <p className="text-xs text-muted-foreground">Fetch messages from source middleware, replay payloads to target</p>
+            <p className="text-xs text-muted-foreground">Fetch messages from source, replay payloads to target</p>
           </div>
         </div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -1199,24 +1248,8 @@ export default function MigrationPage() {
       <ScrollArea className="flex-1 px-6 py-4">
         <div className="space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <TenantConnectionPanel
-              label="Source Tenant"
-              role="source"
-              conn={sourceConn}
-              onChange={(u) => setSourceConn((c) => ({ ...c, ...u }))}
-              platformId={sourcePlatformId}
-              onPlatformChange={handleSourcePlatformChange}
-              addLog={addLog}
-            />
-            <TenantConnectionPanel
-              label="Target Tenant"
-              role="target"
-              conn={targetConn}
-              onChange={(u) => setTargetConn((c) => ({ ...c, ...u }))}
-              platformId={targetPlatformId}
-              onPlatformChange={handleTargetPlatformChange}
-              addLog={addLog}
-            />
+            <TenantConnectionPanel label="Source Tenant" role="source" conn={sourceConn} onChange={(u) => setSourceConn((c) => ({ ...c, ...u }))} platformId={sourcePlatformId} onPlatformChange={handleSourcePlatformChange} addLog={addLog} />
+            <TenantConnectionPanel label="Target Tenant" role="target" conn={targetConn} onChange={(u) => setTargetConn((c) => ({ ...c, ...u }))} platformId={targetPlatformId} onPlatformChange={handleTargetPlatformChange} addLog={addLog} />
           </div>
 
           <Card className="p-4" data-testid="card-message-logs">
@@ -1231,16 +1264,13 @@ export default function MigrationPage() {
                 Fetch Messages
               </Button>
             </div>
-
             <p className="text-[10px] text-muted-foreground mb-2 flex items-center gap-1">
               <Info className="w-3 h-3" /> {sourcePlatform.messagesApiHelp}
             </p>
-
             {messages.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-8 text-center">
                 <CircleDot className="w-8 h-8 text-muted-foreground/30 mb-2" />
                 <p className="text-sm text-muted-foreground">No message logs loaded</p>
-                <p className="text-xs text-muted-foreground mt-0.5">Connect to source and click "Fetch Messages"</p>
               </div>
             ) : (
               <ScrollArea className="max-h-[300px]">
@@ -1249,17 +1279,17 @@ export default function MigrationPage() {
                     <thead>
                       <tr className="border-b text-left">
                         <th className="py-1.5 px-2 font-semibold text-muted-foreground">Message ID</th>
-                        <th className="py-1.5 px-2 font-semibold text-muted-foreground">iFlow Name</th>
+                        <th className="py-1.5 px-2 font-semibold text-muted-foreground">iFlow</th>
                         <th className="py-1.5 px-2 font-semibold text-muted-foreground">Status</th>
+                        <th className="py-1.5 px-2 font-semibold text-muted-foreground">Level</th>
                         <th className="py-1.5 px-2 font-semibold text-muted-foreground">Timestamp</th>
-                        <th className="py-1.5 px-2 font-semibold text-muted-foreground">Action</th>
                       </tr>
                     </thead>
                     <tbody>
                       {messages.map((msg) => (
                         <tr
                           key={msg.messageGuid}
-                          className={`border-b cursor-pointer hover:bg-muted/50 transition-colors ${selectedMessageGuid === msg.messageGuid ? "bg-primary/5" : ""}`}
+                          className={`border-b cursor-pointer hover:bg-muted/50 transition-colors ${selectedMessageGuid === msg.messageGuid ? "bg-primary/5 ring-1 ring-primary/30" : ""}`}
                           onClick={() => setSelectedMessageGuid(msg.messageGuid)}
                           data-testid={`row-msg-${msg.messageGuid}`}
                         >
@@ -1268,12 +1298,10 @@ export default function MigrationPage() {
                           <td className="py-1.5 px-2">
                             <Badge variant={statusBadgeVariant(msg.status)} className="text-[10px]">{msg.status}</Badge>
                           </td>
-                          <td className="py-1.5 px-2 text-muted-foreground text-[10px]">{formatTimestamp(msg.logEnd || msg.logStart)}</td>
                           <td className="py-1.5 px-2">
-                            <Button variant="ghost" size="sm" className="h-6 text-[10px]" onClick={(e) => { e.stopPropagation(); setSelectedMessageGuid(msg.messageGuid); }}>
-                              <Eye className="w-3 h-3 mr-1" /> Select
-                            </Button>
+                            <Badge variant={msg.logLevel === "TRACE" ? "default" : "secondary"} className="text-[10px]">{msg.logLevel || "-"}</Badge>
                           </td>
+                          <td className="py-1.5 px-2 text-muted-foreground text-[10px]">{formatTimestamp(msg.logEnd || msg.logStart)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1288,16 +1316,8 @@ export default function MigrationPage() {
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-muted-foreground" />
                 <span className="text-sm font-semibold">Payload</span>
-                {selectedMsg && (
-                  <span className="text-[10px] text-muted-foreground">
-                    {selectedMsg.integrationFlowName} ({selectedMsg.messageGuid.slice(0, 12)}...)
-                  </span>
-                )}
-                {payloadFoundFrom && (
-                  <Badge variant="outline" className="text-[10px] text-green-600 dark:text-green-400">
-                    Found in: {payloadFoundFrom}
-                  </Badge>
-                )}
+                {selectedMsg && <span className="text-[10px] text-muted-foreground">{selectedMsg.integrationFlowName} ({selectedMsg.messageGuid.slice(0, 12)}...)</span>}
+                {payloadFoundFrom && <Badge variant="outline" className="text-[10px] text-green-600 dark:text-green-400">Found in: {payloadFoundFrom}</Badge>}
               </div>
               <div className="flex items-center gap-1.5 flex-wrap justify-end">
                 <Select value={payloadSource} onValueChange={setPayloadSource}>
@@ -1316,13 +1336,10 @@ export default function MigrationPage() {
                 </Button>
                 <label>
                   <input type="file" className="hidden" accept=".xml,.json,.txt,.csv,.yaml,.yml" onChange={handleFileUpload} data-testid="input-upload-payload" />
-                  <Button variant="outline" size="sm" asChild>
-                    <span><Upload className="w-3.5 h-3.5 mr-1" /> Upload</span>
-                  </Button>
+                  <Button variant="outline" size="sm" asChild><span><Upload className="w-3.5 h-3.5 mr-1" /> Upload</span></Button>
                 </label>
               </div>
             </div>
-
             {payloadContent ? (
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -1334,7 +1351,7 @@ export default function MigrationPage() {
                     <Button variant={payloadEditable ? "default" : "outline"} size="sm" className="h-6 text-[10px]" onClick={() => setPayloadEditable((v) => !v)} data-testid="button-toggle-edit">
                       <Edit3 className="w-3 h-3 mr-1" /> {payloadEditable ? "Lock" : "Edit"}
                     </Button>
-                    <Button variant="ghost" size="sm" className="h-6 text-[10px]" onClick={() => { navigator.clipboard.writeText(payloadContent); toast({ title: "Copied" }); }} data-testid="button-copy-payload">
+                    <Button variant="ghost" size="sm" className="h-6 text-[10px]" onClick={() => { navigator.clipboard.writeText(payloadContent); toast({ title: "Copied" }); }}>
                       <Copy className="w-3 h-3 mr-1" /> Copy
                     </Button>
                   </div>
@@ -1354,7 +1371,6 @@ export default function MigrationPage() {
                 <p className="text-xs text-muted-foreground mt-0.5">Select a message + Fetch Payload, upload a file, or paste below</p>
               </div>
             )}
-
             <div className="mt-3 space-y-2">
               <Label className="text-xs">Or paste payload directly</Label>
               <Textarea
@@ -1387,19 +1403,16 @@ export default function MigrationPage() {
                 Fetch iFlows
               </Button>
             </div>
-
             <p className="text-[10px] text-muted-foreground mb-2 flex items-center gap-1">
               <Info className="w-3 h-3" /> {targetPlatform.iflowsApiHelp}
             </p>
-
             {targetIFlows.length > 0 && (
               <div className="mb-2">
                 <Input placeholder="Search iFlows..." value={iflowSearch} onChange={(e) => setIflowSearch(e.target.value)} className="text-xs" data-testid="input-search-iflows" />
               </div>
             )}
-
             {targetIFlows.length === 0 ? (
-              <p className="text-xs text-muted-foreground text-center py-4">Connect to target and click "Fetch iFlows", or use a custom endpoint path below.</p>
+              <p className="text-xs text-muted-foreground text-center py-4">Connect to target and click "Fetch iFlows", or enter endpoint path below.</p>
             ) : (
               <ScrollArea className="max-h-[200px]">
                 <div className="space-y-1">
@@ -1407,7 +1420,7 @@ export default function MigrationPage() {
                     <div
                       key={iflow.id}
                       className={`flex items-center gap-2 py-1.5 px-2.5 rounded-md cursor-pointer transition-colors border ${selectedIFlow === iflow.id ? "bg-primary/5 border-primary/30" : "bg-muted/30 border-transparent hover:bg-muted/50"}`}
-                      onClick={() => { setSelectedIFlow(iflow.id); setCustomEndpoint(""); }}
+                      onClick={() => handleSelectIFlow(iflow)}
                       data-testid={`row-iflow-${iflow.id}`}
                     >
                       <Zap className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
@@ -1415,6 +1428,7 @@ export default function MigrationPage() {
                         <p className="text-xs font-medium truncate">{iflow.name}</p>
                         <p className="text-[10px] text-muted-foreground truncate">
                           {iflow.id}{iflow.version ? ` v${iflow.version}` : ""}{iflow.type ? ` · ${iflow.type}` : ""}
+                          {iflow.endpointUrl && <span className="text-green-600 dark:text-green-400 ml-1">Endpoint: {iflow.endpointUrl}</span>}
                         </p>
                       </div>
                       {selectedIFlow === iflow.id && <CheckCircle2 className="w-3.5 h-3.5 text-primary flex-shrink-0" />}
@@ -1423,21 +1437,21 @@ export default function MigrationPage() {
                 </div>
               </ScrollArea>
             )}
-
             <div className="mt-3 space-y-1.5">
-              <Label className="text-xs">Custom Endpoint Path (overrides iFlow selection)</Label>
+              <Label className="text-xs">Target Endpoint Path</Label>
               <Input placeholder={targetPlatform.sendEndpointPattern} value={customEndpoint} onChange={(e) => setCustomEndpoint(e.target.value)} className="font-mono text-xs" data-testid="input-custom-endpoint" />
               <p className="text-[10px] text-muted-foreground">
-                Full URL: {targetConn.baseUrl || "https://..."}{customEndpoint || (selectedIFlow ? targetPlatform.sendEndpointPattern.replace("{endpoint}", selectedIFlow) : targetPlatform.sendEndpointPattern)}
+                {targetPlatformId === "sap-cpi" ? "Must match the Address in your iFlow's HTTP Sender Adapter (e.g., /http/your_endpoint)" : `Pattern: ${targetPlatform.sendEndpointPattern}`}
+                {" · "}Full URL: {targetConn.baseUrl || "https://..."}{customEndpoint || "..."}
               </p>
             </div>
           </Card>
 
           <div className="flex items-center justify-between">
             <div className="text-xs text-muted-foreground">
-              {payloadContent ? `Payload ready (${payloadContent.length.toLocaleString()} chars)` : "No payload"} · {selectedIFlow ? `Target: ${selectedIFlow}` : customEndpoint ? `Target: ${customEndpoint}` : "No target"}
+              {payloadContent ? `Payload: ${payloadContent.length.toLocaleString()} chars` : "No payload"} · Target: {customEndpoint || "not set"}
             </div>
-            <Button onClick={handleSendToTarget} disabled={isSending || !payloadContent.trim() || (!selectedIFlow && !customEndpoint.trim())} data-testid="button-send-to-target">
+            <Button onClick={handleSendToTarget} disabled={isSending || !payloadContent.trim() || !customEndpoint.trim()} data-testid="button-send-to-target">
               {isSending ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Send className="w-4 h-4 mr-1.5" />}
               Send to Target
             </Button>
