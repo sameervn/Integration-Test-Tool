@@ -155,5 +155,49 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/proxy/binary", async (req, res) => {
+    try {
+      const { url, method, headers, timeout } = req.body;
+
+      if (!url || typeof url !== "string") {
+        return res.status(400).json({ error: "URL is required" });
+      }
+
+      const urlError = validateProxyUrl(url);
+      if (urlError) {
+        return res.status(400).json({ error: urlError });
+      }
+
+      const fetchOptions: RequestInit = {
+        method: (method || "GET").toUpperCase(),
+        headers: {
+          "User-Agent": "PayloadCompare/1.0",
+          ...(headers || {}),
+        },
+        signal: AbortSignal.timeout(Math.min(timeout || 30000, 60000)),
+      };
+
+      const response = await fetch(url, fetchOptions);
+      const contentType = response.headers.get("content-type") || "";
+      const buffer = await response.arrayBuffer();
+      const base64 = Buffer.from(buffer).toString("base64");
+
+      res.json({
+        status: response.status,
+        statusText: response.statusText,
+        contentType,
+        base64,
+        size: buffer.byteLength,
+      });
+    } catch (err: any) {
+      if (err.name === "TimeoutError" || err.name === "AbortError") {
+        return res.status(504).json({ error: "Request timed out" });
+      }
+      res.status(502).json({
+        error: err.message || "Failed to fetch binary content",
+      });
+    }
+  });
+
   return httpServer;
 }

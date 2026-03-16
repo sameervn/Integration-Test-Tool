@@ -89,18 +89,31 @@ An enterprise integration test tool for payload comparison, test case generation
 - Data persisted in localStorage (`simulation-analytics` key)
 
 ### Migration Test (/migration)
-- **ERP Migration**: connect to source legacy ERP and target new ERP (SAP, Salesforce, Oracle EBS, Workday, ServiceNow)
-  - Load messages from source system via API fetch, sample payloads, file upload, or manual paste
-  - Connection panels support auth types: None, Bearer Token, Basic Auth, API Key, OAuth Client Credentials
-  - OAuth Client Credentials: token URL, client ID, client secret with auto-token fetch via /api/proxy
-  - Select/deselect messages for replay; automatic format transformation between systems
-  - Replay selected messages in target system (live via proxy or simulated)
-  - Results timeline with pass/fail status, duration, and transformed payload copy
-- **Middleware Migration**: connect source and target middleware platforms (MuleSoft, Dell Boomi, SAP CPI, IBM ACE, Azure Integration, WSO2)
-  - Interface name filter to target specific integration flows
-  - Connection panels with same auth types including OAuth Client Credentials
-  - Load messages from source middleware, upload, or paste
-  - Replay in target middleware with per-message results
+- **Platform selector**: SAP CPI, MuleSoft Anypoint, Dell Boomi, IBM ACE, Azure Integration Services, WSO2 MI
+- **Source & Target Tenant Connections**: configurable base URL + auth (Basic, Bearer, API Key, OAuth Client Credentials)
+  - Save/Load connection configs per platform (persisted in localStorage, secrets excluded)
+  - Test Connection button with detailed console feedback and fix suggestions
+- **Message Processing Logs**: fetches via platform-specific OData/REST APIs
+  - SAP CPI: `/api/v1/MessageProcessingLogs` (MessageGuid, IntegrationFlowName, Status, LogStart, LogEnd, Sender, Receiver)
+  - Other platforms: mapped to equivalent APIs (Anypoint Monitoring, Boomi ExecutionRecord, etc.)
+  - Table view with Message ID, iFlow Name, Status, Timestamp, select action
+  - Handles SAP `/Date()` timestamp format
+- **Payload Fetch**: downloads payload from selected message via configurable source
+  - SAP CPI sources: PersistedMessages, TraceMessages, Attachments, MessageStoreEntries
+  - Binary payload support: auto-detects ZIP/GZIP, decompresses via JSZip or DecompressionStream
+  - Backend `/api/proxy/binary` route returns base64-encoded binary responses
+  - Payload viewer with edit mode toggle, copy button
+  - Manual paste and file upload alternatives
+- **Target iFlows**: fetches deployed iFlows/endpoints from target tenant
+  - SAP CPI: `/api/v1/IntegrationDesigntimeArtifacts`
+  - Search/filter iFlows, select for replay, or enter custom endpoint
+- **Send to Target**: POSTs payload to selected iFlow endpoint on target tenant
+  - Auto-detects content type (XML/JSON)
+  - Shows HTTP status, response body, elapsed time
+- **Console Panel**: real-time log of all operations with timestamps
+  - Levels: info, success, error, warn, debug
+  - Error entries include suggested fixes (auth issues, 404s, missing trace config, etc.)
+  - Clear button to reset console
 
 ### Settings (/settings)
 - **General**: AI model configuration (OpenAI, Anthropic, Google AI, Azure, Local), backend database setup (PostgreSQL, MySQL, MSSQL, Oracle, MongoDB, SQLite)
@@ -110,7 +123,7 @@ An enterprise integration test tool for payload comparison, test case generation
 - Settings persisted in localStorage (`app-settings` key) with deep-merge defaults
 
 ## Architecture
-- Backend proxy at `/api/proxy` (POST) and `/api/proxy/test` (POST) for external system connectivity
+- Backend proxy at `/api/proxy` (POST), `/api/proxy/test` (POST), and `/api/proxy/binary` (POST) for external system connectivity
 - Otherwise **frontend-only tool** - no database needed
 - Built with React + TypeScript + Tailwind CSS + shadcn/ui
 - Diff computation via `diff` package
