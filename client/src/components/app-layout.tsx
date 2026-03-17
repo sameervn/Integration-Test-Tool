@@ -4,6 +4,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Moon, Sun } from "lucide-react";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
+import AIAssistant from "@/components/ai-assistant";
 
 function useTheme() {
   const [dark, setDark] = useState(() => {
@@ -58,6 +59,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
           </main>
         </div>
       </div>
+      <AIAssistant />
     </SidebarProvider>
   );
 }

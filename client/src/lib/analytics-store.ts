@@ -1,4 +1,5 @@
 const STORAGE_KEY = "simulation-analytics";
+const MIGRATION_STORAGE_KEY = "migration-analytics";
 
 export interface SimulationRecord {
   id: string;
@@ -38,6 +39,105 @@ export function saveRecord(record: SimulationRecord): void {
 
 export function clearRecords(): void {
   localStorage.removeItem(STORAGE_KEY);
+}
+
+export interface MigrationRecord {
+  id: string;
+  timestamp: number;
+  sourcePlatformId: string;
+  sourcePlatformName: string;
+  targetPlatformId: string;
+  targetPlatformName: string;
+  messageGuid: string;
+  integrationFlowName: string;
+  endpointUrl: string;
+  status: "success" | "error";
+  httpStatus: number;
+  durationMs: number;
+  payloadFormat: string;
+  payloadSize: number;
+}
+
+export function loadMigrationRecords(): MigrationRecord[] {
+  try {
+    const raw = localStorage.getItem(MIGRATION_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveMigrationRecord(record: MigrationRecord): void {
+  try {
+    const records = loadMigrationRecords();
+    records.push(record);
+    localStorage.setItem(MIGRATION_STORAGE_KEY, JSON.stringify(records));
+  } catch {}
+}
+
+export function clearMigrationRecords(): void {
+  localStorage.removeItem(MIGRATION_STORAGE_KEY);
+}
+
+export interface MigrationAnalyticsSummary {
+  totalTests: number;
+  successCount: number;
+  errorCount: number;
+  successRate: number;
+  avgDuration: number;
+  byPlatformPair: SystemPairEntry[];
+  byIFlow: CountEntry[];
+  byPayloadFormat: CountEntry[];
+  timeline: TimelineEntry[];
+}
+
+export function computeMigrationAnalytics(records: MigrationRecord[]): MigrationAnalyticsSummary {
+  const total = records.length;
+  const successCount = records.filter((r) => r.status === "success").length;
+  const errorCount = total - successCount;
+  const successRate = total > 0 ? Math.round((successCount / total) * 100) : 0;
+  const avgDuration = total > 0 ? Math.round(records.reduce((s, r) => s + r.durationMs, 0) / total) : 0;
+
+  const pairMap = new Map<string, SystemPairEntry>();
+  const iflowMap = new Map<string, number>();
+  const fmtMap = new Map<string, number>();
+  const dayMap = new Map<string, { count: number; successCount: number; errorCount: number }>();
+
+  for (const r of records) {
+    const pairKey = `${r.sourcePlatformName} → ${r.targetPlatformName}`;
+    const pair = pairMap.get(pairKey) || { sender: r.sourcePlatformName, receiver: r.targetPlatformName, count: 0, successCount: 0, errorCount: 0 };
+    pair.count++;
+    if (r.status === "success") pair.successCount++;
+    else pair.errorCount++;
+    pairMap.set(pairKey, pair);
+
+    if (r.integrationFlowName) {
+      iflowMap.set(r.integrationFlowName, (iflowMap.get(r.integrationFlowName) || 0) + 1);
+    }
+
+    fmtMap.set(r.payloadFormat, (fmtMap.get(r.payloadFormat) || 0) + 1);
+
+    const day = new Date(r.timestamp).toISOString().slice(0, 10);
+    const dayEntry = dayMap.get(day) || { count: 0, successCount: 0, errorCount: 0 };
+    dayEntry.count++;
+    if (r.status === "success") dayEntry.successCount++;
+    else dayEntry.errorCount++;
+    dayMap.set(day, dayEntry);
+  }
+
+  const sortDesc = (a: CountEntry, b: CountEntry) => b.count - a.count;
+
+  return {
+    totalTests: total,
+    successCount,
+    errorCount,
+    successRate,
+    avgDuration,
+    byPlatformPair: Array.from(pairMap.values()).sort((a, b) => b.count - a.count),
+    byIFlow: Array.from(iflowMap, ([label, count]) => ({ label, count })).sort(sortDesc),
+    byPayloadFormat: Array.from(fmtMap, ([label, count]) => ({ label, count })).sort(sortDesc),
+    timeline: Array.from(dayMap, ([date, d]) => ({ date, ...d })).sort((a, b) => a.date.localeCompare(b.date)),
+  };
 }
 
 export interface CountEntry {

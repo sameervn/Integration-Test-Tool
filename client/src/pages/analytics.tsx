@@ -21,11 +21,12 @@ import {
   FileText,
   TrendingUp,
   Zap,
+  ArrowRight,
 } from "lucide-react";
-import { loadRecords, clearRecords, computeAnalytics, type AnalyticsSummary, type CountEntry } from "@/lib/analytics-store";
+import { loadRecords, clearRecords, computeAnalytics, loadMigrationRecords, clearMigrationRecords, computeMigrationAnalytics, type AnalyticsSummary, type MigrationAnalyticsSummary, type CountEntry } from "@/lib/analytics-store";
 import { s4hanaTestCases, s4hanaModules } from "@/lib/s4hana-test-cases";
 
-type TabMode = "overview" | "systems" | "interfaces" | "testcases";
+type TabMode = "overview" | "systems" | "interfaces" | "testcases" | "migrations";
 
 export default function AnalyticsPage() {
   const { toast } = useToast();
@@ -34,6 +35,8 @@ export default function AnalyticsPage() {
 
   const records = useMemo(() => loadRecords(), [refreshKey]);
   const analytics = useMemo(() => computeAnalytics(records), [records]);
+  const migrationRecords = useMemo(() => loadMigrationRecords(), [refreshKey]);
+  const migrationAnalytics = useMemo(() => computeMigrationAnalytics(migrationRecords), [migrationRecords]);
 
   const testCasesByModule = useMemo(() => {
     const counts = new Map<string, number>();
@@ -73,8 +76,9 @@ export default function AnalyticsPage() {
 
   const handleClear = useCallback(() => {
     clearRecords();
+    clearMigrationRecords();
     setRefreshKey((k) => k + 1);
-    toast({ title: "Analytics cleared", description: "All simulation history has been removed." });
+    toast({ title: "Analytics cleared", description: "All simulation and migration history has been removed." });
   }, [toast]);
 
   const handleRefresh = useCallback(() => {
@@ -101,6 +105,10 @@ export default function AnalyticsPage() {
             <TabsTrigger value="testcases" data-testid="tab-testcases" className="gap-1.5">
               <FileText className="w-3.5 h-3.5" />
               Test Cases
+            </TabsTrigger>
+            <TabsTrigger value="migrations" data-testid="tab-migrations" className="gap-1.5">
+              <ArrowRightLeft className="w-3.5 h-3.5" />
+              Migrations
             </TabsTrigger>
           </TabsList>
         </Tabs>
@@ -145,6 +153,9 @@ export default function AnalyticsPage() {
               byScenario={testCasesByScenario}
               total={s4hanaTestCases.length}
             />
+          )}
+          {activeTab === "migrations" && (
+            <MigrationsTab analytics={migrationAnalytics} records={migrationRecords} />
           )}
         </div>
       </ScrollArea>
@@ -478,6 +489,121 @@ function TestCasesTab({
             </Card>
           ))}
         </div>
+      </SectionCard>
+    </>
+  );
+}
+
+function MigrationsTab({ analytics, records }: { analytics: MigrationAnalyticsSummary; records: import("@/lib/analytics-store").MigrationRecord[] }) {
+  const recentRecords = useMemo(() => {
+    return [...records].sort((a, b) => b.timestamp - a.timestamp).slice(0, 20);
+  }, [records]);
+
+  return (
+    <>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <StatCard label="Migration Tests" value={analytics.totalTests} icon={ArrowRightLeft} variant="info" />
+        <StatCard label="Successful" value={analytics.successCount} icon={CheckCircle2} variant="success" subtext={`${analytics.successRate}% rate`} />
+        <StatCard label="Failed" value={analytics.errorCount} icon={XCircle} variant="error" />
+        <StatCard label="Avg Duration" value={`${analytics.avgDuration}ms`} icon={Clock} variant="info" />
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-4">
+        <SectionCard title="Platform Pairs" icon={ArrowRightLeft}>
+          {analytics.byPlatformPair.length > 0 ? (
+            <div className="space-y-2">
+              {analytics.byPlatformPair.map((pair) => (
+                <Card key={`${pair.sender}-${pair.receiver}`} className="px-4 py-3 flex items-center justify-between gap-3 flex-wrap" data-testid={`mig-pair-${pair.sender}`}>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline" className="text-xs">{pair.sender}</Badge>
+                    <ArrowRight className="w-3 h-3 text-muted-foreground" />
+                    <Badge variant="outline" className="text-xs">{pair.receiver}</Badge>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="secondary" className="text-[10px] tabular-nums">{pair.count} runs</Badge>
+                    <Badge variant="outline" className="text-[10px] text-green-600 dark:text-green-400 tabular-nums">{pair.successCount} ok</Badge>
+                    {pair.errorCount > 0 && (
+                      <Badge variant="outline" className="text-[10px] text-red-600 dark:text-red-400 tabular-nums">{pair.errorCount} fail</Badge>
+                    )}
+                  </div>
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground py-4 text-center">No migration tests yet. Run migration tests to see platform pair analytics.</p>
+          )}
+        </SectionCard>
+
+        <SectionCard title="iFlow Usage" icon={GitBranch}>
+          <HorizontalBar
+            items={analytics.byIFlow.map((s) => ({ label: s.label, value: s.count, color: "bg-indigo-500/60" }))}
+            maxValue={Math.max(...analytics.byIFlow.map((s) => s.count), 1)}
+          />
+        </SectionCard>
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-4">
+        <SectionCard title="Payload Format Distribution" icon={Layers}>
+          <HorizontalBar
+            items={analytics.byPayloadFormat.map((s) => ({ label: s.label, value: s.count, color: "bg-cyan-500/60" }))}
+            maxValue={Math.max(...analytics.byPayloadFormat.map((s) => s.count), 1)}
+          />
+        </SectionCard>
+
+        {analytics.timeline.length > 0 && (
+          <SectionCard title="Migration Timeline" icon={TrendingUp}>
+            <div className="space-y-1.5">
+              {analytics.timeline.map((day) => (
+                <div key={day.date} className="flex items-center gap-3" data-testid={`mig-timeline-${day.date}`}>
+                  <span className="text-xs text-muted-foreground w-24 flex-shrink-0 font-mono">{day.date}</span>
+                  <div className="flex-1 flex items-center gap-1">
+                    <div className="flex-1 h-5 bg-muted/30 rounded-md overflow-hidden flex">
+                      {day.successCount > 0 && (
+                        <div className="h-full bg-green-500/50" style={{ width: `${(day.successCount / day.count) * 100}%` }} />
+                      )}
+                      {day.errorCount > 0 && (
+                        <div className="h-full bg-red-500/50" style={{ width: `${(day.errorCount / day.count) * 100}%` }} />
+                      )}
+                    </div>
+                    <span className="text-xs text-muted-foreground tabular-nums w-8 text-right">{day.count}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </SectionCard>
+        )}
+      </div>
+
+      <SectionCard title="Recent Migration Tests" icon={Activity}>
+        {recentRecords.length > 0 ? (
+          <div className="space-y-2">
+            {recentRecords.map((r) => (
+              <Card key={r.id} className="px-4 py-3" data-testid={`mig-record-${r.id}`}>
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {r.status === "success" ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-green-500 flex-shrink-0" />
+                    ) : (
+                      <XCircle className="w-3.5 h-3.5 text-red-500 flex-shrink-0" />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium truncate">{r.sourcePlatformName} → {r.targetPlatformName}</p>
+                      {r.integrationFlowName && <p className="text-xs text-muted-foreground truncate">{r.integrationFlowName}</p>}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap flex-shrink-0">
+                    <Badge variant="outline" className="text-[10px]">HTTP {r.httpStatus}</Badge>
+                    <Badge variant="secondary" className="text-[10px] tabular-nums">{r.durationMs}ms</Badge>
+                    <Badge variant="outline" className="text-[10px]">{r.payloadFormat}</Badge>
+                    <span className="text-[10px] text-muted-foreground">{new Date(r.timestamp).toLocaleString()}</span>
+                  </div>
+                </div>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground py-4 text-center">No migration tests recorded yet. Send payloads to a target tenant in the Migration page to record test results here.</p>
+        )}
       </SectionCard>
     </>
   );

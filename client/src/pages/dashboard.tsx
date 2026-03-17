@@ -18,6 +18,7 @@ import {
   BarChart3,
   Settings2,
   ArrowRight,
+  ArrowRightLeft,
   Database,
   GitBranch,
   Bell,
@@ -27,7 +28,7 @@ import {
   RefreshCw,
   CircleDot,
 } from "lucide-react";
-import { loadRecords, computeAnalytics, type SimulationRecord } from "@/lib/analytics-store";
+import { loadRecords, computeAnalytics, loadMigrationRecords, computeMigrationAnalytics, type SimulationRecord, type MigrationRecord } from "@/lib/analytics-store";
 import { loadSettings } from "@/lib/settings-store";
 import { s4hanaTestCases } from "@/lib/s4hana-test-cases";
 
@@ -233,6 +234,49 @@ function RecentSimulations({ records }: { records: SimulationRecord[] }) {
   );
 }
 
+function RecentMigrations({ records }: { records: MigrationRecord[] }) {
+  const recent = useMemo(() => {
+    return [...records].sort((a, b) => b.timestamp - a.timestamp).slice(0, 6);
+  }, [records]);
+
+  if (recent.length === 0) return null;
+
+  return (
+    <Card className="p-4" data-testid="card-recent-migrations">
+      <div className="flex items-center gap-2 mb-3">
+        <ArrowRightLeft className="w-4 h-4 text-muted-foreground" />
+        <p className="text-sm font-semibold">Recent Migration Tests</p>
+      </div>
+      <ScrollArea className="max-h-[220px]">
+        <div className="space-y-2">
+          {recent.map((r) => (
+            <div key={r.id} className="flex items-center gap-2.5 py-1.5 px-2 rounded-md bg-muted/40" data-testid={`row-migration-${r.id}`}>
+              {r.status === "success" ? (
+                <CheckCircle2 className="w-3.5 h-3.5 text-green-500 flex-shrink-0" />
+              ) : (
+                <XCircle className="w-3.5 h-3.5 text-red-500 flex-shrink-0" />
+              )}
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-medium truncate">
+                  {r.sourcePlatformName} → {r.targetPlatformName}
+                </p>
+                {r.integrationFlowName && (
+                  <p className="text-[10px] text-muted-foreground truncate">{r.integrationFlowName}</p>
+                )}
+              </div>
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <Badge variant="outline" className="text-[10px]">HTTP {r.httpStatus}</Badge>
+                <span className="text-[10px] text-muted-foreground">{r.durationMs}ms</span>
+                <span className="text-[10px] text-muted-foreground">{formatTimestamp(r.timestamp)}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </ScrollArea>
+    </Card>
+  );
+}
+
 function TopSystemPairs({ analytics }: { analytics: ReturnType<typeof computeAnalytics> }) {
   const top = analytics.bySystemPair.slice(0, 5);
 
@@ -300,6 +344,8 @@ export default function DashboardPage() {
 
   const records = useMemo(() => loadRecords(), [refreshKey]);
   const analytics = useMemo(() => computeAnalytics(records), [records]);
+  const migrationRecords = useMemo(() => loadMigrationRecords(), [refreshKey]);
+  const migrationAnalytics = useMemo(() => computeMigrationAnalytics(migrationRecords), [migrationRecords]);
 
   const totalTestCases = s4hanaTestCases.length;
 
@@ -365,9 +411,47 @@ export default function DashboardPage() {
             />
           </div>
 
+          {migrationAnalytics.totalTests > 0 && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <KpiCard
+                title="Migration Tests"
+                value={migrationAnalytics.totalTests}
+                subtitle={`${migrationAnalytics.successCount} passed, ${migrationAnalytics.errorCount} failed`}
+                icon={ArrowRightLeft}
+                accent="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
+                testId="kpi-migration-total"
+              />
+              <KpiCard
+                title="Migration Success"
+                value={`${migrationAnalytics.successRate}%`}
+                subtitle={migrationAnalytics.successRate >= 80 ? "Healthy" : migrationAnalytics.successRate >= 50 ? "Needs attention" : "Critical"}
+                icon={CheckCircle2}
+                accent={migrationAnalytics.successRate >= 80 ? "bg-green-500/10 text-green-600 dark:text-green-400" : "bg-red-500/10 text-red-600 dark:text-red-400"}
+                testId="kpi-migration-success"
+              />
+              <KpiCard
+                title="Avg Migration Time"
+                value={`${migrationAnalytics.avgDuration}ms`}
+                subtitle={`Across ${migrationAnalytics.totalTests} test${migrationAnalytics.totalTests !== 1 ? "s" : ""}`}
+                icon={Clock}
+                accent="bg-purple-500/10 text-purple-600 dark:text-purple-400"
+                testId="kpi-migration-duration"
+              />
+              <KpiCard
+                title="iFlows Tested"
+                value={migrationAnalytics.byIFlow.length}
+                subtitle={migrationAnalytics.byIFlow.length > 0 ? migrationAnalytics.byIFlow[0].label : "None yet"}
+                icon={Workflow}
+                accent="bg-teal-500/10 text-teal-600 dark:text-teal-400"
+                testId="kpi-migration-iflows"
+              />
+            </div>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="lg:col-span-2 space-y-4">
               <RecentSimulations records={records} />
+              <RecentMigrations records={migrationRecords} />
               <TopSystemPairs analytics={analytics} />
             </div>
 

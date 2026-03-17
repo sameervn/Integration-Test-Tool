@@ -80,13 +80,14 @@ An enterprise integration test tool for payload comparison, test case generation
 - **Simulation tracking**: each completed/failed simulation is recorded to localStorage for analytics
 
 ### Analytics (/analytics)
-- Dashboard with 4 tabs: **Overview**, **Systems**, **Interfaces**, **Test Cases**
+- Dashboard with 5 tabs: **Overview**, **Systems**, **Interfaces**, **Test Cases**, **Migrations**
 - **Overview**: total simulations, success/failure counts, success rate, avg duration, charts by system, message type, payload format, middleware usage, timeline
 - **Systems**: system involvement counts, system pair breakdown with success/failure rates
 - **Interfaces**: per-interface usage stats with avg duration, message type distribution, middleware breakdown
 - **Test Cases**: S/4HANA test case counts by module, direction, format, and scenario; module detail cards
-- Refresh and Clear History controls
-- Data persisted in localStorage (`simulation-analytics` key)
+- **Migrations**: migration test KPIs (total, success, failure, avg duration), platform pair breakdown, iFlow usage, payload format distribution, migration timeline, recent migration test log
+- Refresh and Clear History controls (clears both simulation and migration data)
+- Data persisted in localStorage (`simulation-analytics` and `migration-analytics` keys)
 
 ### Migration Test (/migration)
 - **Platform selector**: SAP CPI, MuleSoft Anypoint, Dell Boomi, IBM ACE, Azure Integration Services, WSO2 MI
@@ -113,7 +114,15 @@ An enterprise integration test tool for payload comparison, test case generation
   - Content-Type selector: auto-detect, application/xml, application/json, text/xml, text/plain, x-www-form-urlencoded, multipart/form-data
   - Shows HTTP status, response body, elapsed time
   - Captures target response payload for comparison
-  - **Compare Source vs Target Payload** button: navigates to Compare page with source payload (left) and target response (right) via sessionStorage
+  - Each send-to-target is recorded as a MigrationRecord in localStorage for analytics tracking
+- **Dual Payload Fetch**: fetches both incoming (before mapping) and outgoing (after mapping) payloads from SAP CPI Attachments
+  - Identifies payloads by attachment name labels (before/incoming/request vs after/outgoing/response)
+  - Falls back to first/last attachment if no labels found
+  - Handles partial matches (incoming found but not outgoing, or vice versa)
+- **Payload Comparison Card**: after fetching payloads and sending to target, shows a comparison panel with 4 payload slots:
+  - Source Incoming, Source Outgoing, Target Incoming (sent payload), Target Outgoing (response)
+  - Compare buttons: Source In/Out, Target In/Out, Incoming (Source vs Target), Outgoing (Source vs Target)
+  - All compare buttons navigate to /compare via sessionStorage
 - **Console Panel**: real-time log of all operations with timestamps
   - Levels: info, success, error, warn, debug
   - Error entries include suggested fixes (auth issues, 404s, missing trace config, etc.)
@@ -125,6 +134,19 @@ An enterprise integration test tool for payload comparison, test case generation
 - **Notifications**: configurable channels (Email, Slack, Microsoft Teams, Webhook) with enable/disable per channel
 - **Alerts**: alert rules with trigger events (simulation failure, validation failure, warnings, test generation, connection failure, payload mismatch), severity levels (info/warning/critical), and channel routing
 - Settings persisted in localStorage (`app-settings` key) with deep-merge defaults
+
+### AI Assistant (floating chatbot)
+- Floating button at bottom-right corner, expands into a chat panel
+- GyanX.AI branded with Sparkles icon
+- Local pattern matching (no external AI API needed) answers questions about:
+  - Simulation analytics (counts, success rates, durations)
+  - Migration test results (success/failure, platform pairs)
+  - Available test cases, integrations, settings
+  - Navigation to any page
+- Suggestion chips for common queries
+- Action buttons to navigate to relevant pages
+- Reads from localStorage analytics data (simulation + migration records)
+- Available on all pages via app-layout.tsx
 
 ## Architecture
 - Backend proxy at `/api/proxy` (POST), `/api/proxy/test` (POST), and `/api/proxy/binary` (POST) for external system connectivity
@@ -150,8 +172,9 @@ An enterprise integration test tool for payload comparison, test case generation
 - `client/src/pages/migration.tsx` - Migration test page (ERP and Middleware migration)
 - `client/src/pages/analytics.tsx` - Analytics dashboard page
 - `client/src/pages/settings.tsx` - Settings page (General, Integrations, Notifications, Alerts)
-- `client/src/lib/analytics-store.ts` - Simulation tracking and analytics computation (localStorage)
+- `client/src/lib/analytics-store.ts` - Simulation and migration tracking and analytics computation (localStorage)
 - `client/src/lib/settings-store.ts` - Settings persistence and configuration types (localStorage)
+- `client/src/components/ai-assistant.tsx` - Floating AI assistant chatbot component
 - `client/src/components/app-sidebar.tsx` - Left sidebar navigation with GyanX.AI branding
 - `client/src/components/connection-dialog.tsx` - Connection config dialog for loading live system data
 - `client/src/components/middleware-connect-dialog.tsx` - Middleware connection config dialog (MuleSoft, SAP CPI, etc.)

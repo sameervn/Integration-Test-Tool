@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { saveMigrationRecord } from "@/lib/analytics-store";
 import {
   ArrowRightLeft,
   Plug,
@@ -36,6 +37,8 @@ import {
   List,
   Package,
   ArrowRight,
+  ArrowDown,
+  GitCompare,
   GripHorizontal,
   Maximize2,
   Minimize2,
@@ -898,6 +901,119 @@ async function fetchCpiPayloadFromSource(
   return null;
 }
 
+async function downloadAttachmentPayload(
+  baseUrl: string,
+  entry: any,
+  headers: Record<string, string>,
+): Promise<string | null> {
+  const mediaSrc = entry.__metadata?.media_src || "";
+  let valuePath = "";
+  if (mediaSrc && mediaSrc.includes("/api/v1/")) {
+    valuePath = "/api/v1/" + mediaSrc.split("/api/v1/")[1];
+  } else {
+    const entryId = entry.Id || entry.id;
+    if (entryId) valuePath = `/api/v1/MessageProcessingLogAttachments('${entryId}')/$value`;
+    else if (entry.__metadata?.uri) {
+      const uri = entry.__metadata.uri;
+      valuePath = (uri.includes("/api/v1/") ? "/api/v1/" + uri.split("/api/v1/")[1] : uri) + "/$value";
+    }
+  }
+  if (!valuePath) return null;
+  try {
+    const binData = await proxyGetBinary(baseUrl, valuePath, headers);
+    const content = await tryUnzip(binData.base64);
+    return content && content.trim().length > 0 ? content : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchCpiDualPayloads(
+  baseUrl: string,
+  messageGuid: string,
+  headers: Record<string, string>,
+  addLog: (e: Omit<ConsoleEntry, "timestamp">) => void,
+  selectedMsg?: MessageLog | null,
+): Promise<{ incoming: string | null; outgoing: string | null }> {
+  const reqHeaders = { ...headers, "Accept": "application/json" };
+  const result: { incoming: string | null; outgoing: string | null } = { incoming: null, outgoing: null };
+
+  addLog({ level: "info", message: "Fetching incoming & outgoing payloads..." });
+
+  try {
+    const listPath = `/api/v1/MessageProcessingLogs('${messageGuid}')/Attachments?$format=json`;
+    addLog({ level: "debug", message: "Checking Attachments...", detail: `GET ${listPath}` });
+    const listResult = await proxyRequest(baseUrl, listPath, reqHeaders);
+    const json = JSON.parse(listResult.body);
+    const entries = json?.d?.results || json?.value || [];
+
+    if (entries.length > 0) {
+      addLog({ level: "debug", message: `Found ${entries.length} attachment(s)`, detail: entries.map((e: any) => e.Name || e.Id || "?").join(", ") });
+
+      const beforeEntry = entries.find((e: any) => {
+        const name = (e.Name || "").toLowerCase();
+        return name.includes("before") || name.includes("incoming") || name.includes("request") || name.includes("input");
+      });
+      const afterEntry = entries.find((e: any) => {
+        const name = (e.Name || "").toLowerCase();
+        return name.includes("after") || name.includes("outgoing") || name.includes("response") || name.includes("output");
+      });
+
+      if (beforeEntry) {
+        addLog({ level: "debug", message: `Downloading incoming: "${beforeEntry.Name}"` });
+        result.incoming = await downloadAttachmentPayload(baseUrl, beforeEntry, headers);
+        if (result.incoming) addLog({ level: "success", message: `Incoming payload from "${beforeEntry.Name}" (${result.incoming.length.toLocaleString()} chars)` });
+      }
+
+      if (afterEntry) {
+        addLog({ level: "debug", message: `Downloading outgoing: "${afterEntry.Name}"` });
+        result.outgoing = await downloadAttachmentPayload(baseUrl, afterEntry, headers);
+        if (result.outgoing) addLog({ level: "success", message: `Outgoing payload from "${afterEntry.Name}" (${result.outgoing.length.toLocaleString()} chars)` });
+      }
+
+      if (!result.incoming && !result.outgoing && entries.length > 0) {
+        addLog({ level: "debug", message: "No before/after labels found, downloading first attachment as incoming" });
+        result.incoming = await downloadAttachmentPayload(baseUrl, entries[0], headers);
+        if (result.incoming) addLog({ level: "success", message: `Payload from first attachment (${result.incoming.length.toLocaleString()} chars)` });
+        if (entries.length > 1) {
+          result.outgoing = await downloadAttachmentPayload(baseUrl, entries[entries.length - 1], headers);
+          if (result.outgoing) addLog({ level: "success", message: `Payload from last attachment (${result.outgoing.length.toLocaleString()} chars)` });
+        }
+      } else if (result.incoming && !result.outgoing && entries.length > 1) {
+        const remaining = entries.filter((e: any) => e !== beforeEntry);
+        if (remaining.length > 0) {
+          addLog({ level: "debug", message: "Incoming found by label, trying remaining attachments for outgoing" });
+          result.outgoing = await downloadAttachmentPayload(baseUrl, remaining[remaining.length - 1], headers);
+          if (result.outgoing) addLog({ level: "success", message: `Outgoing from remaining attachment (${result.outgoing.length.toLocaleString()} chars)` });
+        }
+      } else if (!result.incoming && result.outgoing && entries.length > 1) {
+        const remaining = entries.filter((e: any) => e !== afterEntry);
+        if (remaining.length > 0) {
+          addLog({ level: "debug", message: "Outgoing found by label, trying remaining attachments for incoming" });
+          result.incoming = await downloadAttachmentPayload(baseUrl, remaining[0], headers);
+          if (result.incoming) addLog({ level: "success", message: `Incoming from remaining attachment (${result.incoming.length.toLocaleString()} chars)` });
+        }
+      }
+
+      if (result.incoming || result.outgoing) return result;
+    }
+  } catch (err: any) {
+    addLog({ level: "debug", message: `Attachments failed: ${err.message}` });
+  }
+
+  addLog({ level: "debug", message: "Falling back to single source fetch..." });
+  for (const src of SAP_CPI_PAYLOAD_SOURCES_ORDER) {
+    const content = await fetchCpiPayloadFromSource(baseUrl, messageGuid, src, headers, addLog, selectedMsg);
+    if (content) {
+      result.incoming = content;
+      addLog({ level: "info", message: `Single payload found in ${src} (set as incoming)` });
+      return result;
+    }
+  }
+
+  return result;
+}
+
 export default function MigrationPage() {
   const { toast } = useToast();
   const [, navigate] = useLocation();
@@ -920,6 +1036,11 @@ export default function MigrationPage() {
   const [isFetchingPayload, setIsFetchingPayload] = useState(false);
   const [payloadEditable, setPayloadEditable] = useState(false);
   const [payloadFoundFrom, setPayloadFoundFrom] = useState<string | null>(null);
+
+  const [sourceIncoming, setSourceIncoming] = useState("");
+  const [sourceOutgoing, setSourceOutgoing] = useState("");
+  const [targetIncoming, setTargetIncoming] = useState("");
+  const [targetOutgoing, setTargetOutgoing] = useState("");
 
   const [targetIFlows, setTargetIFlows] = useState<IFlowEntry[]>([]);
   const [isFetchingIFlows, setIsFetchingIFlows] = useState(false);
@@ -1025,6 +1146,8 @@ export default function MigrationPage() {
     setIsFetchingPayload(true);
     setPayloadContent("");
     setPayloadFoundFrom(null);
+    setSourceIncoming("");
+    setSourceOutgoing("");
 
     try {
       const headers = await getAuthHeaders(sourceConn);
@@ -1034,29 +1157,38 @@ export default function MigrationPage() {
         addLog({ level: "info", message: `Fetching payload for message: ${selectedMessageGuid}`, detail: selectedMsg ? `iFlow: ${selectedMsg.integrationFlowName}, LogLevel: ${selectedMsg.logLevel || "unknown"}` : undefined });
 
         if (isAll) {
-          addLog({ level: "info", message: `Searching all sources: ${SAP_CPI_PAYLOAD_SOURCES_ORDER.join(" → ")}` });
-          for (const src of SAP_CPI_PAYLOAD_SOURCES_ORDER) {
-            addLog({ level: "info", message: `--- ${src} ---` });
-            const content = await fetchCpiPayloadFromSource(sourceConn.baseUrl, selectedMessageGuid, src, headers, addLog, selectedMsg);
-            if (content) {
-              setPayloadContent(content);
-              setPayloadFoundFrom(src);
-              addLog({ level: "success", message: `Payload found in ${src}!` });
-              setIsFetchingPayload(false);
-              return;
+          const dual = await fetchCpiDualPayloads(sourceConn.baseUrl, selectedMessageGuid, headers, addLog, selectedMsg);
+          if (dual.incoming) {
+            setSourceIncoming(dual.incoming);
+            setPayloadContent(dual.incoming);
+            setPayloadFoundFrom("Attachments (incoming)");
+          }
+          if (dual.outgoing) {
+            setSourceOutgoing(dual.outgoing);
+            if (!dual.incoming) {
+              setPayloadContent(dual.outgoing);
+              setPayloadFoundFrom("Attachments (outgoing)");
             }
           }
-          addLog({
-            level: "error",
-            message: "No payload found in any source",
-            fix: `Checked: ${SAP_CPI_PAYLOAD_SOURCES_ORDER.join(", ")}. Ensure: 1) TRACE is enabled on iFlow (for MessageStoreEntries) 2) iFlow has Data Store Write step (for DataStoreEntries) 3) iFlow creates Attachments. Current message LogLevel: ${selectedMsg?.logLevel || "unknown"}.`,
-          });
-          toast({ title: "No payload found", description: "Searched all sources.", variant: "destructive" });
+          if (!dual.incoming && !dual.outgoing) {
+            addLog({
+              level: "error",
+              message: "No payload found in any source",
+              fix: `Checked: ${SAP_CPI_PAYLOAD_SOURCES_ORDER.join(", ")}. Ensure: 1) TRACE is enabled on iFlow (for MessageStoreEntries) 2) iFlow has Data Store Write step (for DataStoreEntries) 3) iFlow creates Attachments. Current message LogLevel: ${selectedMsg?.logLevel || "unknown"}.`,
+            });
+            toast({ title: "No payload found", description: "Searched all sources.", variant: "destructive" });
+          } else {
+            const parts = [];
+            if (dual.incoming) parts.push("incoming");
+            if (dual.outgoing) parts.push("outgoing");
+            addLog({ level: "success", message: `Found ${parts.join(" + ")} payload(s)` });
+          }
         } else {
           addLog({ level: "info", message: `Fetching from ${payloadSource}...` });
           const content = await fetchCpiPayloadFromSource(sourceConn.baseUrl, selectedMessageGuid, payloadSource, headers, addLog, selectedMsg);
           if (content) {
             setPayloadContent(content);
+            setSourceIncoming(content);
             setPayloadFoundFrom(payloadSource);
           } else {
             addLog({ level: "error", message: `No payload in ${payloadSource}`, fix: `Try "All (try all sources)".` });
@@ -1072,6 +1204,7 @@ export default function MigrationPage() {
             const result = await proxyRequest(sourceConn.baseUrl, path, { ...headers, "Accept": "*/*" });
             if (result.body && result.body.trim().length > 0) {
               setPayloadContent(result.body);
+              setSourceIncoming(result.body);
               setPayloadFoundFrom(src);
               addLog({ level: "success", message: `Payload from ${src} (${result.body.length} chars)` });
               setIsFetchingPayload(false);
@@ -1214,6 +1347,9 @@ export default function MigrationPage() {
     setIsSending(true);
     setSendResult(null);
     setTargetResponsePayload("");
+    setTargetIncoming(payloadContent);
+    setTargetOutgoing("");
+    const sendStart = Date.now();
     const ct = sendContentType === "auto" ? (payloadContent.trim().startsWith("<") ? "application/xml" : "application/json") : sendContentType;
     const isFullUrl = endpoint.startsWith("https://") || endpoint.startsWith("http://");
     const sendBaseUrl = isFullUrl ? "" : targetConn.baseUrl;
@@ -1233,9 +1369,11 @@ export default function MigrationPage() {
 
       const success = result.status >= 200 && result.status < 300;
       const responseBody = result.body || "";
-      setSendResult({ success, status: result.status, body: responseBody, elapsed: result.elapsed });
+      const elapsed = Date.now() - sendStart;
+      setSendResult({ success, status: result.status, body: responseBody, elapsed: result.elapsed || elapsed });
       if (responseBody.trim()) {
         setTargetResponsePayload(responseBody);
+        setTargetOutgoing(responseBody);
       }
       if (success) {
         addLog({ level: "success", message: `Sent — HTTP ${result.status} (${result.elapsed}ms)`, detail: responseBody ? responseBody.slice(0, 300) : undefined });
@@ -1250,12 +1388,48 @@ export default function MigrationPage() {
                "Check endpoint path and payload format.",
         });
       }
+      try {
+        saveMigrationRecord({
+          id: `mig-${Date.now()}`,
+          timestamp: Date.now(),
+          sourcePlatformId,
+          sourcePlatformName: sourcePlatform.name,
+          targetPlatformId,
+          targetPlatformName: targetPlatform.name,
+          messageGuid: selectedMessageGuid || "",
+          integrationFlowName: selectedMsg?.integrationFlowName || "",
+          endpointUrl: displayUrl,
+          status: success ? "success" : "error",
+          httpStatus: result.status,
+          durationMs: result.elapsed || elapsed,
+          payloadFormat: payloadContent.trim().startsWith("<") ? "XML" : "JSON",
+          payloadSize: payloadContent.length,
+        });
+      } catch {}
     } catch (err: any) {
       setSendResult({ success: false, status: 0, body: err.message, elapsed: 0 });
       addLog({ level: "error", message: `Send error: ${err.message}` });
+      try {
+        saveMigrationRecord({
+          id: `mig-${Date.now()}`,
+          timestamp: Date.now(),
+          sourcePlatformId,
+          sourcePlatformName: sourcePlatform.name,
+          targetPlatformId,
+          targetPlatformName: targetPlatform.name,
+          messageGuid: selectedMessageGuid || "",
+          integrationFlowName: selectedMsg?.integrationFlowName || "",
+          endpointUrl: displayUrl,
+          status: "error",
+          httpStatus: 0,
+          durationMs: Date.now() - sendStart,
+          payloadFormat: payloadContent.trim().startsWith("<") ? "XML" : "JSON",
+          payloadSize: payloadContent.length,
+        });
+      } catch {}
     }
     setIsSending(false);
-  }, [payloadContent, customEndpoint, targetConn, targetPlatformId, sendContentType, addLog, toast]);
+  }, [payloadContent, customEndpoint, targetConn, targetPlatformId, sendContentType, sourcePlatformId, sourcePlatform, targetPlatform, selectedMessageGuid, selectedMsg, addLog, toast]);
 
   const handleFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1541,28 +1715,115 @@ export default function MigrationPage() {
                   <pre className="p-2 text-xs font-mono whitespace-pre-wrap break-all">{sendResult.body.slice(0, 2000)}</pre>
                 </ScrollArea>
               )}
-              {payloadContent && targetResponsePayload && (
-                <div className="mt-3 pt-3 border-t">
-                  <Button
-                    variant="outline"
-                    size="sm"
+            </Card>
+          )}
+
+          {(sourceIncoming || sourceOutgoing || targetIncoming || targetOutgoing) && (
+            <Card className="p-4" data-testid="card-payload-comparison">
+              <div className="flex items-center gap-2 mb-3">
+                <GitCompare className="w-4 h-4 text-muted-foreground" />
+                <span className="text-sm font-semibold">Payload Comparison</span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+                <div className="space-y-2 p-3 rounded-lg border bg-muted/20">
+                  <p className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
+                    <ArrowDown className="w-3 h-3" /> Source Tenant
+                  </p>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <Badge variant={sourceIncoming ? "default" : "secondary"} className="text-[10px]">
+                        Incoming {sourceIncoming ? `(${sourceIncoming.length.toLocaleString()})` : "(none)"}
+                      </Badge>
+                      <Badge variant={sourceOutgoing ? "default" : "secondary"} className="text-[10px]">
+                        Outgoing {sourceOutgoing ? `(${sourceOutgoing.length.toLocaleString()})` : "(none)"}
+                      </Badge>
+                    </div>
+                    {sourceIncoming && sourceOutgoing && (
+                      <Button variant="outline" size="sm" className="h-6 text-[10px]" data-testid="button-compare-source"
+                        onClick={() => {
+                          const isXml = sourceIncoming.trim().startsWith("<");
+                          sessionStorage.setItem("compare-left", sourceIncoming);
+                          sessionStorage.setItem("compare-right", sourceOutgoing);
+                          sessionStorage.setItem("compare-format", isXml ? "xml" : "json");
+                          navigate("/compare");
+                        }}>
+                        <GitCompare className="w-3 h-3 mr-1" /> Compare Source In/Out
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-2 p-3 rounded-lg border bg-muted/20">
+                  <p className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
+                    <ArrowDown className="w-3 h-3" /> Target Tenant
+                  </p>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <Badge variant={targetIncoming ? "default" : "secondary"} className="text-[10px]">
+                        Incoming {targetIncoming ? `(${targetIncoming.length.toLocaleString()})` : "(none)"}
+                      </Badge>
+                      <Badge variant={targetOutgoing ? "default" : "secondary"} className="text-[10px]">
+                        Outgoing {targetOutgoing ? `(${targetOutgoing.length.toLocaleString()})` : "(none)"}
+                      </Badge>
+                    </div>
+                    {targetIncoming && targetOutgoing && (
+                      <Button variant="outline" size="sm" className="h-6 text-[10px]" data-testid="button-compare-target"
+                        onClick={() => {
+                          const isXml = targetIncoming.trim().startsWith("<");
+                          sessionStorage.setItem("compare-left", targetIncoming);
+                          sessionStorage.setItem("compare-right", targetOutgoing);
+                          sessionStorage.setItem("compare-format", isXml ? "xml" : "json");
+                          navigate("/compare");
+                        }}>
+                        <GitCompare className="w-3 h-3 mr-1" /> Compare Target In/Out
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {sourceIncoming && targetIncoming && (
+                  <Button variant="outline" size="sm" className="text-[10px]" data-testid="button-compare-incoming"
                     onClick={() => {
-                      const isXml = payloadContent.trim().startsWith("<") || targetResponsePayload.trim().startsWith("<");
-                      sessionStorage.setItem("compare-left", payloadContent);
-                      sessionStorage.setItem("compare-right", targetResponsePayload);
+                      const isXml = sourceIncoming.trim().startsWith("<");
+                      sessionStorage.setItem("compare-left", sourceIncoming);
+                      sessionStorage.setItem("compare-right", targetIncoming);
                       sessionStorage.setItem("compare-format", isXml ? "xml" : "json");
                       navigate("/compare");
-                    }}
-                    data-testid="button-compare-payloads"
-                  >
-                    <ArrowRightLeft className="w-3.5 h-3.5 mr-1.5" />
-                    Compare Source vs Target Payload
+                    }}>
+                    <ArrowRightLeft className="w-3 h-3 mr-1" /> Compare Incoming (Source vs Target)
                   </Button>
-                  <p className="text-[10px] text-muted-foreground mt-1">
-                    Opens the Compare tab with source payload (left) and target response (right)
-                  </p>
-                </div>
-              )}
+                )}
+                {sourceOutgoing && targetOutgoing && (
+                  <Button variant="outline" size="sm" className="text-[10px]" data-testid="button-compare-outgoing"
+                    onClick={() => {
+                      const isXml = sourceOutgoing.trim().startsWith("<");
+                      sessionStorage.setItem("compare-left", sourceOutgoing);
+                      sessionStorage.setItem("compare-right", targetOutgoing);
+                      sessionStorage.setItem("compare-format", isXml ? "xml" : "json");
+                      navigate("/compare");
+                    }}>
+                    <ArrowRightLeft className="w-3 h-3 mr-1" /> Compare Outgoing (Source vs Target)
+                  </Button>
+                )}
+                {sourceIncoming && targetOutgoing && !sourceOutgoing && (
+                  <Button variant="outline" size="sm" className="text-[10px]" data-testid="button-compare-source-target"
+                    onClick={() => {
+                      const isXml = sourceIncoming.trim().startsWith("<");
+                      sessionStorage.setItem("compare-left", sourceIncoming);
+                      sessionStorage.setItem("compare-right", targetOutgoing);
+                      sessionStorage.setItem("compare-format", isXml ? "xml" : "json");
+                      navigate("/compare");
+                    }}>
+                    <ArrowRightLeft className="w-3 h-3 mr-1" /> Compare Source Payload vs Target Response
+                  </Button>
+                )}
+              </div>
+              <p className="text-[10px] text-muted-foreground mt-2">
+                Compare payloads between source and target tenants to identify differences
+              </p>
             </Card>
           )}
 
