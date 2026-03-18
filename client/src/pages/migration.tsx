@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { saveMigrationRecord } from "@/lib/analytics-store";
+import { saveMigrationRecord, saveMigrationTestCase } from "@/lib/analytics-store";
 import {
   ArrowRightLeft,
   Plug,
@@ -1014,49 +1014,82 @@ async function fetchCpiDualPayloads(
   return result;
 }
 
+const MIGRATION_CACHE_KEY = "migration-page-cache";
+
+function loadMigrationCache(): any {
+  try {
+    const raw = sessionStorage.getItem(MIGRATION_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+function saveMigrationCache(data: any): void {
+  try {
+    sessionStorage.setItem(MIGRATION_CACHE_KEY, JSON.stringify(data));
+  } catch {}
+}
+
 export default function MigrationPage() {
   const { toast } = useToast();
   const [, navigate] = useLocation();
 
-  const [sourcePlatformId, setSourcePlatformId] = useState("sap-cpi");
-  const [targetPlatformId, setTargetPlatformId] = useState("sap-cpi");
+  const cached = useMemo(() => loadMigrationCache(), []);
+
+  const [sourcePlatformId, setSourcePlatformId] = useState(cached?.sourcePlatformId || "sap-cpi");
+  const [targetPlatformId, setTargetPlatformId] = useState(cached?.targetPlatformId || "sap-cpi");
 
   const sourcePlatform = useMemo(() => MIDDLEWARE_PLATFORMS.find((p) => p.id === sourcePlatformId)!, [sourcePlatformId]);
   const targetPlatform = useMemo(() => MIDDLEWARE_PLATFORMS.find((p) => p.id === targetPlatformId)!, [targetPlatformId]);
 
-  const [sourceConn, setSourceConn] = useState<TenantConnection>(() => ({ ...defaultTenantConnection(), authType: "basic" }));
-  const [targetConn, setTargetConn] = useState<TenantConnection>(() => ({ ...defaultTenantConnection(), authType: "basic" }));
+  const [sourceConn, setSourceConn] = useState<TenantConnection>(() => cached?.sourceConn || { ...defaultTenantConnection(), authType: "basic" });
+  const [targetConn, setTargetConn] = useState<TenantConnection>(() => cached?.targetConn || { ...defaultTenantConnection(), authType: "basic" });
 
-  const [messages, setMessages] = useState<MessageLog[]>([]);
+  const [messages, setMessages] = useState<MessageLog[]>(() => cached?.messages || []);
   const [isFetchingMessages, setIsFetchingMessages] = useState(false);
-  const [selectedMessageGuid, setSelectedMessageGuid] = useState<string | null>(null);
+  const [selectedMessageGuid, setSelectedMessageGuid] = useState<string | null>(cached?.selectedMessageGuid || null);
 
-  const [payloadContent, setPayloadContent] = useState("");
-  const [payloadSource, setPayloadSource] = useState(sourcePlatform.payloadSources[0]);
+  const [payloadContent, setPayloadContent] = useState(cached?.payloadContent || "");
+  const [payloadSource, setPayloadSource] = useState(cached?.payloadSource || sourcePlatform.payloadSources[0]);
   const [isFetchingPayload, setIsFetchingPayload] = useState(false);
   const [payloadEditable, setPayloadEditable] = useState(false);
-  const [payloadFoundFrom, setPayloadFoundFrom] = useState<string | null>(null);
+  const [payloadFoundFrom, setPayloadFoundFrom] = useState<string | null>(cached?.payloadFoundFrom || null);
 
-  const [sourceIncoming, setSourceIncoming] = useState("");
-  const [sourceOutgoing, setSourceOutgoing] = useState("");
-  const [targetIncoming, setTargetIncoming] = useState("");
-  const [targetOutgoing, setTargetOutgoing] = useState("");
+  const [sourceIncoming, setSourceIncoming] = useState(cached?.sourceIncoming || "");
+  const [sourceOutgoing, setSourceOutgoing] = useState(cached?.sourceOutgoing || "");
+  const [targetIncoming, setTargetIncoming] = useState(cached?.targetIncoming || "");
+  const [targetOutgoing, setTargetOutgoing] = useState(cached?.targetOutgoing || "");
 
-  const [targetIFlows, setTargetIFlows] = useState<IFlowEntry[]>([]);
+  const [targetIFlows, setTargetIFlows] = useState<IFlowEntry[]>(cached?.targetIFlows || []);
   const [isFetchingIFlows, setIsFetchingIFlows] = useState(false);
-  const [selectedIFlow, setSelectedIFlow] = useState<string | null>(null);
-  const [customEndpoint, setCustomEndpoint] = useState("");
+  const [selectedIFlow, setSelectedIFlow] = useState<string | null>(cached?.selectedIFlow || null);
+  const [customEndpoint, setCustomEndpoint] = useState(cached?.customEndpoint || "");
   const [iflowSearch, setIflowSearch] = useState("");
 
-  const [sendContentType, setSendContentType] = useState("auto");
+  const [sendContentType, setSendContentType] = useState(cached?.sendContentType || "auto");
   const [isSending, setIsSending] = useState(false);
-  const [sendResult, setSendResult] = useState<{ success: boolean; status: number; body: string; elapsed: number } | null>(null);
-  const [targetResponsePayload, setTargetResponsePayload] = useState("");
+  const [sendResult, setSendResult] = useState<{ success: boolean; status: number; body: string; elapsed: number } | null>(cached?.sendResult || null);
+  const [targetResponsePayload, setTargetResponsePayload] = useState(cached?.targetResponsePayload || "");
 
   const [consoleLogs, setConsoleLogs] = useState<ConsoleEntry[]>([]);
   const addLog = useCallback((entry: Omit<ConsoleEntry, "timestamp">) => {
     setConsoleLogs((prev) => [...prev, { ...entry, timestamp: Date.now() }]);
   }, []);
+
+  useEffect(() => {
+    const cacheData = {
+      sourcePlatformId, targetPlatformId,
+      sourceConn, targetConn,
+      messages, selectedMessageGuid,
+      payloadContent, payloadSource, payloadFoundFrom,
+      sourceIncoming, sourceOutgoing, targetIncoming, targetOutgoing,
+      targetIFlows, selectedIFlow, customEndpoint,
+      sendContentType, sendResult, targetResponsePayload,
+    };
+    saveMigrationCache(cacheData);
+  }, [sourcePlatformId, targetPlatformId, sourceConn, targetConn, messages, selectedMessageGuid,
+      payloadContent, payloadSource, payloadFoundFrom, sourceIncoming, sourceOutgoing,
+      targetIncoming, targetOutgoing, targetIFlows, selectedIFlow, customEndpoint,
+      sendContentType, sendResult, targetResponsePayload]);
 
   const handleSourcePlatformChange = useCallback((id: string) => {
     setSourcePlatformId(id);
@@ -1575,6 +1608,27 @@ export default function MigrationPage() {
                     <Button variant="ghost" size="sm" className="h-6 text-[10px]" onClick={() => { navigator.clipboard.writeText(payloadContent); toast({ title: "Copied" }); }}>
                       <Copy className="w-3 h-3 mr-1" /> Copy
                     </Button>
+                    <Button variant="outline" size="sm" className="h-6 text-[10px]" data-testid="button-save-testcase"
+                      onClick={() => {
+                        const fmt = payloadContent.trim().startsWith("<") ? "XML" : "JSON";
+                        const iflow = selectedMsg?.integrationFlowName || "Unknown";
+                        const name = `${iflow} - ${selectedMsg?.status || "payload"} (${new Date().toLocaleTimeString()})`;
+                        saveMigrationTestCase({
+                          id: `mtc-${Date.now()}`,
+                          timestamp: Date.now(),
+                          name,
+                          sourcePlatform: sourcePlatform.name,
+                          integrationFlowName: iflow,
+                          messageGuid: selectedMessageGuid || "",
+                          payload: payloadContent,
+                          payloadFormat: fmt,
+                          direction: "incoming",
+                          messageStatus: selectedMsg?.status || "",
+                        });
+                        toast({ title: "Test Case Saved", description: `"${name}" saved to Migration Test Cases` });
+                      }}>
+                      <Save className="w-3 h-3 mr-1" /> Save as Test Case
+                    </Button>
                   </div>
                 </div>
                 {payloadEditable ? (
@@ -1730,27 +1784,13 @@ export default function MigrationPage() {
                   <p className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
                     <ArrowDown className="w-3 h-3" /> Source Tenant
                   </p>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <Badge variant={sourceIncoming ? "default" : "secondary"} className="text-[10px]">
-                        Incoming {sourceIncoming ? `(${sourceIncoming.length.toLocaleString()})` : "(none)"}
-                      </Badge>
-                      <Badge variant={sourceOutgoing ? "default" : "secondary"} className="text-[10px]">
-                        Outgoing {sourceOutgoing ? `(${sourceOutgoing.length.toLocaleString()})` : "(none)"}
-                      </Badge>
-                    </div>
-                    {sourceIncoming && sourceOutgoing && (
-                      <Button variant="outline" size="sm" className="h-6 text-[10px]" data-testid="button-compare-source"
-                        onClick={() => {
-                          const isXml = sourceIncoming.trim().startsWith("<");
-                          sessionStorage.setItem("compare-left", sourceIncoming);
-                          sessionStorage.setItem("compare-right", sourceOutgoing);
-                          sessionStorage.setItem("compare-format", isXml ? "xml" : "json");
-                          navigate("/compare");
-                        }}>
-                        <GitCompare className="w-3 h-3 mr-1" /> Compare Source In/Out
-                      </Button>
-                    )}
+                  <div className="flex items-center gap-1.5">
+                    <Badge variant={sourceIncoming ? "default" : "secondary"} className="text-[10px]">
+                      Incoming {sourceIncoming ? `(${sourceIncoming.length.toLocaleString()})` : "(none)"}
+                    </Badge>
+                    <Badge variant={sourceOutgoing ? "default" : "secondary"} className="text-[10px]">
+                      Outgoing {sourceOutgoing ? `(${sourceOutgoing.length.toLocaleString()})` : "(none)"}
+                    </Badge>
                   </div>
                 </div>
 
@@ -1758,34 +1798,21 @@ export default function MigrationPage() {
                   <p className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
                     <ArrowDown className="w-3 h-3" /> Target Tenant
                   </p>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <Badge variant={targetIncoming ? "default" : "secondary"} className="text-[10px]">
-                        Incoming {targetIncoming ? `(${targetIncoming.length.toLocaleString()})` : "(none)"}
-                      </Badge>
-                      <Badge variant={targetOutgoing ? "default" : "secondary"} className="text-[10px]">
-                        Outgoing {targetOutgoing ? `(${targetOutgoing.length.toLocaleString()})` : "(none)"}
-                      </Badge>
-                    </div>
-                    {targetIncoming && targetOutgoing && (
-                      <Button variant="outline" size="sm" className="h-6 text-[10px]" data-testid="button-compare-target"
-                        onClick={() => {
-                          const isXml = targetIncoming.trim().startsWith("<");
-                          sessionStorage.setItem("compare-left", targetIncoming);
-                          sessionStorage.setItem("compare-right", targetOutgoing);
-                          sessionStorage.setItem("compare-format", isXml ? "xml" : "json");
-                          navigate("/compare");
-                        }}>
-                        <GitCompare className="w-3 h-3 mr-1" /> Compare Target In/Out
-                      </Button>
-                    )}
+                  <div className="flex items-center gap-1.5">
+                    <Badge variant={targetIncoming ? "default" : "secondary"} className="text-[10px]">
+                      Incoming {targetIncoming ? `(${targetIncoming.length.toLocaleString()})` : "(none)"}
+                    </Badge>
+                    <Badge variant={targetOutgoing ? "default" : "secondary"} className="text-[10px]">
+                      Outgoing {targetOutgoing ? `(${targetOutgoing.length.toLocaleString()})` : "(none)"}
+                    </Badge>
                   </div>
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-2">
+              <p className="text-[10px] font-semibold text-muted-foreground mb-2">Cross-Tenant Comparison (Source vs Target)</p>
+              <div className="flex flex-wrap gap-2 mb-3">
                 {sourceIncoming && targetIncoming && (
-                  <Button variant="outline" size="sm" className="text-[10px]" data-testid="button-compare-incoming"
+                  <Button variant="default" size="sm" className="text-[10px]" data-testid="button-compare-incoming-cross"
                     onClick={() => {
                       const isXml = sourceIncoming.trim().startsWith("<");
                       sessionStorage.setItem("compare-left", sourceIncoming);
@@ -1793,11 +1820,11 @@ export default function MigrationPage() {
                       sessionStorage.setItem("compare-format", isXml ? "xml" : "json");
                       navigate("/compare");
                     }}>
-                    <ArrowRightLeft className="w-3 h-3 mr-1" /> Compare Incoming (Source vs Target)
+                    <ArrowRightLeft className="w-3 h-3 mr-1" /> Source Incoming vs Target Incoming
                   </Button>
                 )}
                 {sourceOutgoing && targetOutgoing && (
-                  <Button variant="outline" size="sm" className="text-[10px]" data-testid="button-compare-outgoing"
+                  <Button variant="default" size="sm" className="text-[10px]" data-testid="button-compare-outgoing-cross"
                     onClick={() => {
                       const isXml = sourceOutgoing.trim().startsWith("<");
                       sessionStorage.setItem("compare-left", sourceOutgoing);
@@ -1805,11 +1832,11 @@ export default function MigrationPage() {
                       sessionStorage.setItem("compare-format", isXml ? "xml" : "json");
                       navigate("/compare");
                     }}>
-                    <ArrowRightLeft className="w-3 h-3 mr-1" /> Compare Outgoing (Source vs Target)
+                    <ArrowRightLeft className="w-3 h-3 mr-1" /> Source Outgoing vs Target Outgoing
                   </Button>
                 )}
-                {sourceIncoming && targetOutgoing && !sourceOutgoing && (
-                  <Button variant="outline" size="sm" className="text-[10px]" data-testid="button-compare-source-target"
+                {sourceIncoming && targetOutgoing && !targetIncoming && (
+                  <Button variant="default" size="sm" className="text-[10px]" data-testid="button-compare-source-target-response"
                     onClick={() => {
                       const isXml = sourceIncoming.trim().startsWith("<");
                       sessionStorage.setItem("compare-left", sourceIncoming);
@@ -1817,12 +1844,40 @@ export default function MigrationPage() {
                       sessionStorage.setItem("compare-format", isXml ? "xml" : "json");
                       navigate("/compare");
                     }}>
-                    <ArrowRightLeft className="w-3 h-3 mr-1" /> Compare Source Payload vs Target Response
+                    <ArrowRightLeft className="w-3 h-3 mr-1" /> Source Payload vs Target Response
+                  </Button>
+                )}
+              </div>
+
+              <p className="text-[10px] font-semibold text-muted-foreground mb-2">Within-Tenant Comparison (In vs Out)</p>
+              <div className="flex flex-wrap gap-2">
+                {sourceIncoming && sourceOutgoing && (
+                  <Button variant="outline" size="sm" className="text-[10px]" data-testid="button-compare-source-inout"
+                    onClick={() => {
+                      const isXml = sourceIncoming.trim().startsWith("<");
+                      sessionStorage.setItem("compare-left", sourceIncoming);
+                      sessionStorage.setItem("compare-right", sourceOutgoing);
+                      sessionStorage.setItem("compare-format", isXml ? "xml" : "json");
+                      navigate("/compare");
+                    }}>
+                    <GitCompare className="w-3 h-3 mr-1" /> Source In vs Out
+                  </Button>
+                )}
+                {targetIncoming && targetOutgoing && (
+                  <Button variant="outline" size="sm" className="text-[10px]" data-testid="button-compare-target-inout"
+                    onClick={() => {
+                      const isXml = targetIncoming.trim().startsWith("<");
+                      sessionStorage.setItem("compare-left", targetIncoming);
+                      sessionStorage.setItem("compare-right", targetOutgoing);
+                      sessionStorage.setItem("compare-format", isXml ? "xml" : "json");
+                      navigate("/compare");
+                    }}>
+                    <GitCompare className="w-3 h-3 mr-1" /> Target In vs Out
                   </Button>
                 )}
               </div>
               <p className="text-[10px] text-muted-foreground mt-2">
-                Compare payloads between source and target tenants to identify differences
+                Primary: compare same payload direction across tenants. Secondary: compare mapping transformation within a tenant.
               </p>
             </Card>
           )}

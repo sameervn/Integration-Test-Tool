@@ -1,5 +1,45 @@
 const STORAGE_KEY = "simulation-analytics";
 const MIGRATION_STORAGE_KEY = "migration-analytics";
+const MIGRATION_TESTCASES_KEY = "migration-test-cases";
+
+export interface MigrationTestCase {
+  id: string;
+  timestamp: number;
+  name: string;
+  sourcePlatform: string;
+  integrationFlowName: string;
+  messageGuid: string;
+  payload: string;
+  payloadFormat: string;
+  direction: "incoming" | "outgoing";
+  messageStatus: string;
+}
+
+export function loadMigrationTestCases(): MigrationTestCase[] {
+  try {
+    const raw = localStorage.getItem(MIGRATION_TESTCASES_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch { return []; }
+}
+
+export function saveMigrationTestCase(tc: MigrationTestCase): void {
+  try {
+    const cases = loadMigrationTestCases();
+    cases.push(tc);
+    localStorage.setItem(MIGRATION_TESTCASES_KEY, JSON.stringify(cases));
+  } catch {}
+}
+
+export function deleteMigrationTestCase(id: string): void {
+  try {
+    const cases = loadMigrationTestCases().filter((c) => c.id !== id);
+    localStorage.setItem(MIGRATION_TESTCASES_KEY, JSON.stringify(cases));
+  } catch {}
+}
+
+export function clearMigrationTestCases(): void {
+  localStorage.removeItem(MIGRATION_TESTCASES_KEY);
+}
 
 export interface SimulationRecord {
   id: string;

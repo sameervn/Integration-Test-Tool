@@ -251,17 +251,17 @@ export default function AIAssistant() {
   if (!isOpen) {
     return (
       <Button
-        className="fixed bottom-6 right-6 w-12 h-12 rounded-full shadow-lg z-50 p-0"
+        className="fixed bottom-6 right-6 w-14 h-14 rounded-full shadow-2xl z-[9999] p-0 animate-pulse hover:animate-none bg-primary hover:bg-primary/90 ring-2 ring-primary/30 ring-offset-2 ring-offset-background"
         onClick={() => setIsOpen(true)}
         data-testid="button-ai-assistant"
       >
-        <Bot className="w-5 h-5" />
+        <Bot className="w-6 h-6" />
       </Button>
     );
   }
 
   return (
-    <Card className="fixed bottom-6 right-6 w-[380px] h-[520px] flex flex-col shadow-2xl z-50 border-2" data-testid="panel-ai-assistant">
+    <Card className="fixed bottom-6 right-6 w-[380px] h-[520px] flex flex-col shadow-2xl z-[9999] border-2" data-testid="panel-ai-assistant">
       <div className="flex items-center justify-between px-4 py-3 border-b bg-primary/5 rounded-t-lg">
         <div className="flex items-center gap-2">
           <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center">

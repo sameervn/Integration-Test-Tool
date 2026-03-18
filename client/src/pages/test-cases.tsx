@@ -3,7 +3,7 @@ import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -27,6 +27,10 @@ import {
   FileSearch,
   Zap,
   Tag,
+  ArrowRightLeft,
+  Server,
+  Clock,
+  RefreshCw,
 } from "lucide-react";
 import {
   parseSchema,
@@ -42,8 +46,9 @@ import {
   type DesignSpecTestCase,
 } from "@/lib/s4hana-test-cases";
 import { isBinaryDocFormat, extractTextFromFile } from "@/lib/doc-parser";
+import { loadMigrationTestCases, deleteMigrationTestCase, clearMigrationTestCases, type MigrationTestCase } from "@/lib/analytics-store";
 
-type TabMode = "schema" | "s4hana" | "designspec";
+type TabMode = "schema" | "s4hana" | "designspec" | "migration";
 
 export default function TestCasesPage() {
   const [activeTab, setActiveTab] = useState<TabMode>("s4hana");
@@ -71,6 +76,12 @@ export default function TestCasesPage() {
   const [specExpandedCases, setSpecExpandedCases] = useState<Set<string>>(new Set());
   const [specError, setSpecError] = useState<string | null>(null);
   const [isSpecDragging, setIsSpecDragging] = useState(false);
+
+  const [migrationTestCases, setMigrationTestCases] = useState<MigrationTestCase[]>(() => loadMigrationTestCases());
+  const [migExpandedCases, setMigExpandedCases] = useState<Set<string>>(new Set());
+  const refreshMigrationCases = useCallback(() => {
+    setMigrationTestCases(loadMigrationTestCases());
+  }, []);
 
   const handleFileLoad = useCallback((file: File) => {
     const reader = new FileReader();
@@ -360,6 +371,13 @@ export default function TestCasesPage() {
               <FileSearch className="w-3.5 h-3.5" />
               Design Spec
             </TabsTrigger>
+            <TabsTrigger value="migration" data-testid="tab-migration" className="gap-1.5" onClick={refreshMigrationCases}>
+              <ArrowRightLeft className="w-3.5 h-3.5" />
+              Migration
+              {migrationTestCases.length > 0 && (
+                <Badge variant="secondary" className="ml-1 text-[10px] px-1.5">{migrationTestCases.length}</Badge>
+              )}
+            </TabsTrigger>
           </TabsList>
         </Tabs>
       </div>
@@ -540,6 +558,38 @@ export default function TestCasesPage() {
             setSpecExpandedCases(new Set());
           }}
           onSetDragging={setIsSpecDragging}
+        />
+      )}
+
+      {activeTab === "migration" && (
+        <MigrationTestCasesTab
+          cases={migrationTestCases}
+          expandedCases={migExpandedCases}
+          onToggle={(id) => {
+            setMigExpandedCases((prev) => {
+              const next = new Set(prev);
+              if (next.has(id)) next.delete(id);
+              else next.add(id);
+              return next;
+            });
+          }}
+          onExpandAll={() => setMigExpandedCases(new Set(migrationTestCases.map((c) => c.id)))}
+          onCollapseAll={() => setMigExpandedCases(new Set())}
+          onCopy={handleCopyPayload}
+          onDownload={handleDownloadPayload}
+          onSendToCompare={handleSendToCompare}
+          onSendToSimulation={handleSendToSimulation}
+          onDelete={(id) => {
+            deleteMigrationTestCase(id);
+            setMigrationTestCases((prev) => prev.filter((c) => c.id !== id));
+            toast({ title: "Deleted", description: "Test case removed." });
+          }}
+          onClearAll={() => {
+            clearMigrationTestCases();
+            setMigrationTestCases([]);
+            toast({ title: "Cleared", description: "All migration test cases removed." });
+          }}
+          onRefresh={refreshMigrationCases}
         />
       )}
     </div>
@@ -1178,6 +1228,131 @@ function PayloadPreview({ payload }: { payload: string }) {
           </pre>
         </div>
       ))}
+    </div>
+  );
+}
+
+function MigrationTestCasesTab({
+  cases,
+  expandedCases,
+  onToggle,
+  onExpandAll,
+  onCollapseAll,
+  onCopy,
+  onDownload,
+  onSendToCompare,
+  onSendToSimulation,
+  onDelete,
+  onClearAll,
+  onRefresh,
+}: {
+  cases: MigrationTestCase[];
+  expandedCases: Set<string>;
+  onToggle: (id: string) => void;
+  onExpandAll: () => void;
+  onCollapseAll: () => void;
+  onCopy: (payload: string) => void;
+  onDownload: (name: string, payload: string, format: string) => void;
+  onSendToCompare: (payload: string, side: "left" | "right") => void;
+  onSendToSimulation: (payload: string, name: string) => void;
+  onDelete: (id: string) => void;
+  onClearAll: () => void;
+  onRefresh: () => void;
+}) {
+  if (cases.length === 0) {
+    return (
+      <div className="flex-1 flex items-center justify-center p-6">
+        <div className="text-center max-w-md space-y-4">
+          <ArrowRightLeft className="w-12 h-12 text-muted-foreground mx-auto" />
+          <h3 className="text-lg font-semibold" data-testid="text-migration-empty">No Migration Test Cases</h3>
+          <p className="text-sm text-muted-foreground">
+            Go to the <strong>Migration Test</strong> page, fetch a payload from your SAP CPI tenant, then click <strong>"Save as Test Case"</strong> to save it here for later simulation and comparison.
+          </p>
+          <Button variant="outline" size="sm" onClick={onRefresh} data-testid="button-refresh-migration">
+            <RefreshCw className="w-3.5 h-3.5 mr-1" /> Refresh
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 overflow-auto p-4 space-y-4" data-testid="migration-testcases-list">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Badge variant="secondary" data-testid="badge-migration-count">{cases.length} test case{cases.length !== 1 ? "s" : ""}</Badge>
+          <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={onExpandAll} data-testid="button-expand-all-mig">Expand All</Button>
+          <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={onCollapseAll} data-testid="button-collapse-all-mig">Collapse All</Button>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={onRefresh} data-testid="button-refresh-mig">
+            <RefreshCw className="w-3 h-3 mr-1" /> Refresh
+          </Button>
+          <Button variant="destructive" size="sm" className="h-7 text-xs" onClick={onClearAll} data-testid="button-clear-all-mig">
+            <Trash2 className="w-3 h-3 mr-1" /> Clear All
+          </Button>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        {cases.map((tc) => {
+          const isExpanded = expandedCases.has(tc.id);
+          return (
+            <Card key={tc.id} className="overflow-hidden" data-testid={`card-mig-tc-${tc.id}`}>
+              <div
+                className="flex items-center gap-3 p-3 cursor-pointer hover:bg-muted/50 transition-colors"
+                onClick={() => onToggle(tc.id)}
+                data-testid={`toggle-mig-tc-${tc.id}`}
+              >
+                {isExpanded ? <ChevronDown className="w-4 h-4 text-muted-foreground" /> : <ChevronRight className="w-4 h-4 text-muted-foreground" />}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-medium truncate" data-testid={`text-mig-tc-name-${tc.id}`}>{tc.name}</span>
+                    <Badge variant="outline" className="text-[10px]">{tc.payloadFormat}</Badge>
+                    <Badge variant="secondary" className="text-[10px]">{tc.direction}</Badge>
+                    {tc.messageStatus && (
+                      <Badge variant={tc.messageStatus === "COMPLETED" ? "default" : "destructive"} className="text-[10px]">{tc.messageStatus}</Badge>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3 text-[10px] text-muted-foreground mt-0.5">
+                    <span className="flex items-center gap-1"><Server className="w-3 h-3" /> {tc.sourcePlatform}</span>
+                    <span className="flex items-center gap-1"><Zap className="w-3 h-3" /> {tc.integrationFlowName}</span>
+                    <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {new Date(tc.timestamp).toLocaleString()}</span>
+                  </div>
+                </div>
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button size="icon" variant="ghost" className="h-7 w-7" onClick={(e) => { e.stopPropagation(); onDelete(tc.id); }} data-testid={`button-delete-mig-tc-${tc.id}`}>
+                        <Trash2 className="w-3.5 h-3.5 text-destructive" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Delete</TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              </div>
+
+              {isExpanded && (
+                <div className="border-t p-3 space-y-3">
+                  <div className="flex items-center gap-1.5 justify-end">
+                    <TooltipProvider>
+                      <PayloadActions
+                        id={tc.id}
+                        payload={tc.payload}
+                        onCopy={() => onCopy(tc.payload)}
+                        onDownload={() => onDownload(tc.name, tc.payload, tc.payloadFormat.toLowerCase())}
+                        onSendToCompare={onSendToCompare}
+                        onSendToSimulation={() => onSendToSimulation(tc.payload, tc.name)}
+                      />
+                    </TooltipProvider>
+                  </div>
+                  <PayloadPreview payload={tc.payload} />
+                </div>
+              )}
+            </Card>
+          );
+        })}
+      </div>
     </div>
   );
 }
