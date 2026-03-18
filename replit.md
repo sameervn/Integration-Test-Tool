@@ -23,7 +23,7 @@ An enterprise integration test tool for payload comparison, test case generation
 - Responsive layout (stacked on mobile, side-by-side on desktop)
 
 ### Test Cases (/test-cases)
-- Three tabs: **S/4HANA Standard**, **XSD/WSDL**, **Design Spec**
+- Four tabs: **S/4HANA Standard**, **XSD/WSDL**, **Design Spec**, **Migration**
 - **S/4HANA Standard**: 16 predefined test cases across 8 SAP modules (SD, MM, FI, HR, PP, QM, WM, BP)
   - Covers Order-to-Cash, Procure-to-Pay, Master Data, Record-to-Report, Plan-to-Produce, etc.
   - IDoc XML and OData JSON formats with realistic sample payloads
@@ -38,8 +38,14 @@ An enterprise integration test tool for payload comparison, test case generation
   - Auto-extracts interface definitions, message types, and field mappings
   - Generates test case payloads (XML or JSON) from spec content
   - Supports .md, .txt, .csv, .docx (Word), and .pptx (PowerPoint) files
-- All tabs support: expand/collapse, copy, download, send to Compare, **send to Simulation**
-- "Use in Simulation" button loads test case payload directly into E2E simulation page
+- **Migration**: Test cases saved from the Migration Test page or uploaded sample files
+  - "Save as Test Case" button on Migration page saves fetched payloads with metadata
+  - Upload sample XML/JSON/YAML files directly as test cases
+  - Shows platform, iFlow name, timestamp, message status for each case
+  - Individual delete and "Clear All" controls
+  - Stored in localStorage (`migration-test-cases` key)
+- All tabs support: expand/collapse, copy, download, send to Compare, **send to E2E Simulation**, **send to Migration Test**
+- Two simulation targets: "E2E Simulation" and "Migration Test" buttons on every test case
 - Drag-and-drop file upload support
 
 ### E2E Simulation (/simulation)

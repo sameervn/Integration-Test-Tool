@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -249,18 +250,21 @@ export default function AIAssistant() {
   }, [navigate]);
 
   if (!isOpen) {
-    return (
-      <Button
-        className="fixed bottom-6 right-6 w-14 h-14 rounded-full shadow-2xl z-[9999] p-0 animate-pulse hover:animate-none bg-primary hover:bg-primary/90 ring-2 ring-primary/30 ring-offset-2 ring-offset-background"
-        onClick={() => setIsOpen(true)}
-        data-testid="button-ai-assistant"
-      >
-        <Bot className="w-6 h-6" />
-      </Button>
+    return createPortal(
+      <div className="fixed bottom-6 right-6 z-[9999]" style={{ position: "fixed" }}>
+        <Button
+          className="w-14 h-14 rounded-full shadow-2xl p-0 animate-pulse hover:animate-none bg-primary hover:bg-primary/90 ring-2 ring-primary/30 ring-offset-2 ring-offset-background no-default-hover-elevate no-default-active-elevate"
+          onClick={() => setIsOpen(true)}
+          data-testid="button-ai-assistant"
+        >
+          <Bot className="w-6 h-6" />
+        </Button>
+      </div>,
+      document.body
     );
   }
 
-  return (
+  return createPortal(
     <Card className="fixed bottom-6 right-6 w-[380px] h-[520px] flex flex-col shadow-2xl z-[9999] border-2" data-testid="panel-ai-assistant">
       <div className="flex items-center justify-between px-4 py-3 border-b bg-primary/5 rounded-t-lg">
         <div className="flex items-center gap-2">
@@ -343,6 +347,7 @@ export default function AIAssistant() {
           <Send className="w-3.5 h-3.5" />
         </Button>
       </div>
-    </Card>
+    </Card>,
+    document.body
   );
 }

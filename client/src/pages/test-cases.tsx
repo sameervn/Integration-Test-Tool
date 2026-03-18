@@ -189,7 +189,14 @@ export default function TestCasesPage() {
     sessionStorage.setItem("simulation-test-payload", payload);
     sessionStorage.setItem("simulation-test-name", name);
     navigate("/simulation");
-    toast({ title: "Sent to Simulation", description: `"${name}" payload loaded for simulation.` });
+    toast({ title: "Sent to E2E Simulation", description: `"${name}" payload loaded for simulation.` });
+  }, [navigate, toast]);
+
+  const handleSendToMigration = useCallback((payload: string, name: string) => {
+    sessionStorage.setItem("migration-test-payload", payload);
+    sessionStorage.setItem("migration-test-name", name);
+    navigate("/migration");
+    toast({ title: "Sent to Migration Test", description: `"${name}" payload loaded for migration testing.` });
   }, [navigate, toast]);
 
   const toggleExpanded = useCallback((id: string) => {
@@ -400,6 +407,7 @@ export default function TestCasesPage() {
           onDownload={handleDownloadPayload}
           onSendToCompare={handleSendToCompare}
           onSendToSimulation={handleSendToSimulation}
+          onSendToMigration={handleSendToMigration}
         />
       )}
 
@@ -521,6 +529,7 @@ export default function TestCasesPage() {
                         onDownload={() => handleDownloadPayload(tc.name, tc.xml, "xml")}
                         onSendToCompare={handleSendToCompare}
                         onSendToSimulation={() => handleSendToSimulation(tc.xml, tc.name)}
+                        onSendToMigration={() => handleSendToMigration(tc.xml, tc.name)}
                         payload={tc.xml}
                       />
                     ))
@@ -550,6 +559,7 @@ export default function TestCasesPage() {
           onDownload={handleDownloadPayload}
           onSendToCompare={handleSendToCompare}
           onSendToSimulation={handleSendToSimulation}
+          onSendToMigration={handleSendToMigration}
           onClear={() => {
             setSpecContent("");
             setSpecFileName("");
@@ -579,6 +589,7 @@ export default function TestCasesPage() {
           onDownload={handleDownloadPayload}
           onSendToCompare={handleSendToCompare}
           onSendToSimulation={handleSendToSimulation}
+          onSendToMigration={handleSendToMigration}
           onDelete={(id) => {
             deleteMigrationTestCase(id);
             setMigrationTestCases((prev) => prev.filter((c) => c.id !== id));
@@ -613,6 +624,7 @@ function S4HANATab({
   onDownload,
   onSendToCompare,
   onSendToSimulation,
+  onSendToMigration,
 }: {
   cases: S4HANATestCase[];
   allCases: S4HANATestCase[];
@@ -630,6 +642,7 @@ function S4HANATab({
   onDownload: (name: string, payload: string, format: string) => void;
   onSendToCompare: (payload: string, side: "left" | "right") => void;
   onSendToSimulation: (payload: string, name: string) => void;
+  onSendToMigration: (payload: string, name: string) => void;
 }) {
   const moduleCounts: Record<string, number> = {};
   for (const tc of allCases) {
@@ -716,6 +729,7 @@ function S4HANATab({
                 onDownload={() => onDownload(tc.name, tc.payload, tc.format)}
                 onSendToCompare={onSendToCompare}
                 onSendToSimulation={() => onSendToSimulation(tc.payload, tc.name)}
+                onSendToMigration={() => onSendToMigration(tc.payload, tc.name)}
                 payload={tc.payload}
               />
             ))
@@ -743,6 +757,7 @@ function DesignSpecTab({
   onDownload,
   onSendToCompare,
   onSendToSimulation,
+  onSendToMigration,
   onClear,
   onSetDragging,
 }: {
@@ -762,6 +777,7 @@ function DesignSpecTab({
   onDownload: (name: string, payload: string, format: string) => void;
   onSendToCompare: (payload: string, side: "left" | "right") => void;
   onSendToSimulation: (payload: string, name: string) => void;
+  onSendToMigration: (payload: string, name: string) => void;
   onClear: () => void;
   onSetDragging: (v: boolean) => void;
 }) {
@@ -899,6 +915,7 @@ function DesignSpecTab({
               onDownload={() => onDownload(tc.name, tc.payload, tc.format)}
               onSendToCompare={onSendToCompare}
               onSendToSimulation={() => onSendToSimulation(tc.payload, tc.name)}
+              onSendToMigration={() => onSendToMigration(tc.payload, tc.name)}
               payload={tc.payload}
             />
           ))}
@@ -916,10 +933,11 @@ interface TestCaseCardProps {
   onDownload: () => void;
   onSendToCompare: (xml: string, side: "left" | "right") => void;
   onSendToSimulation: () => void;
+  onSendToMigration?: () => void;
   payload: string;
 }
 
-function TestCaseCard({ testCase, expanded, onToggle, onCopy, onDownload, onSendToCompare, onSendToSimulation, payload }: TestCaseCardProps) {
+function TestCaseCard({ testCase, expanded, onToggle, onCopy, onDownload, onSendToCompare, onSendToSimulation, onSendToMigration, payload }: TestCaseCardProps) {
   const categoryColors: Record<string, string> = {
     request: "bg-blue-500/10 text-blue-700 dark:text-blue-300",
     response: "bg-green-500/10 text-green-700 dark:text-green-300",
@@ -963,6 +981,7 @@ function TestCaseCard({ testCase, expanded, onToggle, onCopy, onDownload, onSend
             onDownload={onDownload}
             onSendToCompare={onSendToCompare}
             onSendToSimulation={onSendToSimulation}
+            onSendToMigration={onSendToMigration}
           />
         </div>
       </div>
@@ -980,6 +999,7 @@ function S4HANATestCaseCard({
   onDownload,
   onSendToCompare,
   onSendToSimulation,
+  onSendToMigration,
   payload,
 }: {
   testCase: S4HANATestCase;
@@ -989,6 +1009,7 @@ function S4HANATestCaseCard({
   onDownload: () => void;
   onSendToCompare: (payload: string, side: "left" | "right") => void;
   onSendToSimulation: () => void;
+  onSendToMigration?: () => void;
   payload: string;
 }) {
   const directionColors: Record<string, string> = {
@@ -1042,6 +1063,7 @@ function S4HANATestCaseCard({
             onDownload={onDownload}
             onSendToCompare={onSendToCompare}
             onSendToSimulation={onSendToSimulation}
+            onSendToMigration={onSendToMigration}
           />
         </div>
       </div>
@@ -1081,6 +1103,7 @@ function DesignSpecTestCaseCard({
   onDownload,
   onSendToCompare,
   onSendToSimulation,
+  onSendToMigration,
   payload,
 }: {
   testCase: DesignSpecTestCase;
@@ -1090,6 +1113,7 @@ function DesignSpecTestCaseCard({
   onDownload: () => void;
   onSendToCompare: (payload: string, side: "left" | "right") => void;
   onSendToSimulation: () => void;
+  onSendToMigration?: () => void;
   payload: string;
 }) {
   const lineCount = payload.split("\n").length;
@@ -1131,6 +1155,7 @@ function DesignSpecTestCaseCard({
             onDownload={onDownload}
             onSendToCompare={onSendToCompare}
             onSendToSimulation={onSendToSimulation}
+            onSendToMigration={onSendToMigration}
           />
         </div>
       </div>
@@ -1161,6 +1186,7 @@ function PayloadActions({
   onDownload,
   onSendToCompare,
   onSendToSimulation,
+  onSendToMigration,
 }: {
   id: string;
   payload: string;
@@ -1168,6 +1194,7 @@ function PayloadActions({
   onDownload: () => void;
   onSendToCompare: (payload: string, side: "left" | "right") => void;
   onSendToSimulation: () => void;
+  onSendToMigration?: () => void;
 }) {
   return (
     <>
@@ -1209,8 +1236,18 @@ function PayloadActions({
             <Play className="w-3.5 h-3.5" />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>Use in Simulation</TooltipContent>
+        <TooltipContent>E2E Simulation</TooltipContent>
       </Tooltip>
+      {onSendToMigration && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button size="icon" variant="ghost" onClick={onSendToMigration} data-testid={`button-send-mig-${id}`}>
+              <ArrowRightLeft className="w-3.5 h-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Migration Test</TooltipContent>
+        </Tooltip>
+      )}
     </>
   );
 }
@@ -1242,6 +1279,7 @@ function MigrationTestCasesTab({
   onDownload,
   onSendToCompare,
   onSendToSimulation,
+  onSendToMigration,
   onDelete,
   onClearAll,
   onRefresh,
@@ -1255,10 +1293,40 @@ function MigrationTestCasesTab({
   onDownload: (name: string, payload: string, format: string) => void;
   onSendToCompare: (payload: string, side: "left" | "right") => void;
   onSendToSimulation: (payload: string, name: string) => void;
+  onSendToMigration: (payload: string, name: string) => void;
   onDelete: (id: string) => void;
   onClearAll: () => void;
   onRefresh: () => void;
 }) {
+  const migFileRef = useRef<HTMLInputElement>(null);
+  const handleMigFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const content = ev.target?.result as string;
+      if (!content?.trim()) return;
+      const fmt = content.trim().startsWith("<") ? "XML" : "JSON";
+      const name = file.name.replace(/\.[^.]+$/, "") || "Uploaded";
+      const tc: MigrationTestCase = {
+        id: `mtc-${Date.now()}`,
+        timestamp: Date.now(),
+        name: `${name} (uploaded)`,
+        sourcePlatform: "Upload",
+        integrationFlowName: name,
+        messageGuid: "",
+        payload: content,
+        payloadFormat: fmt,
+        direction: "incoming",
+        messageStatus: "",
+      };
+      saveMigrationTestCase(tc);
+      onRefresh();
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  }, [onRefresh]);
+
   if (cases.length === 0) {
     return (
       <div className="flex-1 flex items-center justify-center p-6">
@@ -1266,11 +1334,17 @@ function MigrationTestCasesTab({
           <ArrowRightLeft className="w-12 h-12 text-muted-foreground mx-auto" />
           <h3 className="text-lg font-semibold" data-testid="text-migration-empty">No Migration Test Cases</h3>
           <p className="text-sm text-muted-foreground">
-            Go to the <strong>Migration Test</strong> page, fetch a payload from your SAP CPI tenant, then click <strong>"Save as Test Case"</strong> to save it here for later simulation and comparison.
+            Go to the <strong>Migration Test</strong> page, fetch a payload from your SAP CPI tenant, then click <strong>"Save as Test Case"</strong> to save it here. Or upload a sample payload file below.
           </p>
-          <Button variant="outline" size="sm" onClick={onRefresh} data-testid="button-refresh-migration">
-            <RefreshCw className="w-3.5 h-3.5 mr-1" /> Refresh
-          </Button>
+          <div className="flex items-center justify-center gap-2">
+            <input ref={migFileRef} type="file" className="hidden" accept=".xml,.json,.txt,.csv,.yaml,.yml" onChange={handleMigFileUpload} data-testid="input-upload-mig-tc" />
+            <Button variant="outline" size="sm" onClick={() => migFileRef.current?.click()} data-testid="button-upload-mig-tc">
+              <Upload className="w-3.5 h-3.5 mr-1" /> Upload Sample File
+            </Button>
+            <Button variant="outline" size="sm" onClick={onRefresh} data-testid="button-refresh-migration">
+              <RefreshCw className="w-3.5 h-3.5 mr-1" /> Refresh
+            </Button>
+          </div>
         </div>
       </div>
     );
@@ -1285,6 +1359,10 @@ function MigrationTestCasesTab({
           <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={onCollapseAll} data-testid="button-collapse-all-mig">Collapse All</Button>
         </div>
         <div className="flex items-center gap-1.5">
+          <input ref={migFileRef} type="file" className="hidden" accept=".xml,.json,.txt,.csv,.yaml,.yml" onChange={handleMigFileUpload} data-testid="input-upload-mig-tc-list" />
+          <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => migFileRef.current?.click()} data-testid="button-upload-mig-tc-list">
+            <Upload className="w-3 h-3 mr-1" /> Upload
+          </Button>
           <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={onRefresh} data-testid="button-refresh-mig">
             <RefreshCw className="w-3 h-3 mr-1" /> Refresh
           </Button>
@@ -1343,6 +1421,7 @@ function MigrationTestCasesTab({
                         onDownload={() => onDownload(tc.name, tc.payload, tc.payloadFormat.toLowerCase())}
                         onSendToCompare={onSendToCompare}
                         onSendToSimulation={() => onSendToSimulation(tc.payload, tc.name)}
+                        onSendToMigration={() => onSendToMigration(tc.payload, tc.name)}
                       />
                     </TooltipProvider>
                   </div>
