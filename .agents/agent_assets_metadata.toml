@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "9dL357sSMN_8J7pvRWWxF"
+uri = "file://GyanX_AI_Integration_Test_Tool_Features.pptx"
+type = "slides"
+title = "GyanX.AI Integration Test Tool — Features & Use Cases"
