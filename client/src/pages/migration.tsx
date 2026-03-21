@@ -1091,6 +1091,21 @@ export default function MigrationPage() {
       targetIncoming, targetOutgoing, targetIFlows, selectedIFlow, customEndpoint,
       sendContentType, sendResult, targetResponsePayload]);
 
+  useEffect(() => {
+    const testPayload = sessionStorage.getItem("migration-test-payload");
+    const testName = sessionStorage.getItem("migration-test-name");
+    if (testPayload) {
+      setPayloadContent(testPayload);
+      setSourceIncoming(testPayload);
+      setPayloadEditable(true);
+      setPayloadFoundFrom("test-case");
+      addLog({ level: "info", message: `Loaded test case payload${testName ? `: ${testName}` : ""}` });
+      toast({ title: "Test Case Loaded", description: testName || "Payload loaded as source for migration test" });
+      sessionStorage.removeItem("migration-test-payload");
+      sessionStorage.removeItem("migration-test-name");
+    }
+  }, [addLog, toast]);
+
   const handleSourcePlatformChange = useCallback((id: string) => {
     setSourcePlatformId(id);
     setMessages([]);
